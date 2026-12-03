@@ -1,3 +1,27 @@
+# Gloomlight
+
+**A 2v2 multiplayer mode for KeeperFX, made by [gloomthecleric](https://github.com/gloomthecleric) and
+[Claude](https://claude.com/claude-code), Anthropic's AI.** gloomthecleric designed the mode and playtests it.
+Claude wrote the code, working in Claude Code. Claude is credited as co-author on the commits.
+
+Each team shares one dungeon:
+- The **Keeper** runs the dungeon as usual.
+- The **Archon** can't build or command. It fights by possessing the team's creatures.
+
+**Soul transfer:** the Archon picks a creature to enter and another, worth at least as much, to sacrifice. The Keeper has
+7 seconds to approve or refuse. If the Keeper doesn't answer, both creatures die. After a possession ends, the next soul
+transfer takes 60 seconds to recharge.
+
+**Imps are free:** the Archon can possess the team's imps without a sacrifice. They grow huge, move faster and hit harder,
+and every enemy they defeat takes 10 seconds off the recharge.
+
+To play, get the [latest release](https://github.com/gloomthecleric/keeperfx/releases) and follow its instructions.
+
+Gloomlight is an unofficial fork and isn't affiliated with the KeeperFX team. Please don't report Gloomlight problems to them.
+Everything below is the original KeeperFX README.
+
+---
+
 # KeeperFX
 
 ![KeeperFX Logo](/docs/assets/readme-banner.png)
