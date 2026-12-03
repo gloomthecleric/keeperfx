@@ -238,13 +238,24 @@ void draw_soul_transfer_hud(void)
     if (ustate->role == UsrRole_Archon)
     {
         if ((ustate->view_type == PVT_CreatureContrl) || (ustate->view_type == PVT_CreaturePasngr)) {
-            return; // inside the vessel
+            // inside a vessel: only a free imp leaves something to wait for
+            if (st->phase == SoulTr_Cooldown) {
+                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Soul transfer in %d:%02d", seconds / 60, seconds % 60);
+            } else if (st->phase == SoulTr_Ready) {
+                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Soul transfer ready");
+            }
+            if (get_gameturn() < hint_until_turn) {
+                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "%s", hint_text);
+            }
+            draw_status_box(lines, count);
+            return;
         }
         switch (st->phase)
         {
         case SoulTr_Cooldown:
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Soul transfer");
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "in %d:%02d", seconds / 60, seconds % 60);
+            snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Imps are free");
             break;
         case SoulTr_Ready:
             if (target != NULL) {
@@ -254,6 +265,7 @@ void draw_soul_transfer_hud(void)
             } else {
                 snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Soul transfer ready");
                 snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Click a vessel");
+                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Imps are free");
             }
             break;
         case SoulTr_AwaitKeeper:
@@ -546,6 +558,26 @@ const struct TbSprite *soul_transfer_marker_sprite(const struct Thing *thing)
         return get_panel_sprite(get_room_kind_stats(RoK_TEMPLE)->medsym_sprite_idx);
     }
     return NULL;
+}
+
+/** The pulsing glow of a creature an Archon is inside: gold for a free imp, blood red after a soul transfer.
+ * @return False if the creature doesn't glow.
+ */
+TbBool soul_vessel_glow(const struct Thing *thing, TbPixel *colour)
+{
+    const int step = (get_gameturn() / 3) % 4;
+    const int pulse = (step == 3) ? 1 : step; // 0 1 2 1
+    switch (get_soul_vessel_kind(thing))
+    {
+    case SoulVsl_Imp:
+        *colour = (pulse == 0) ? colours[13][9][2] : (pulse == 1) ? colours[15][12][3] : colours[15][15][9];
+        return true;
+    case SoulVsl_Transfer:
+        *colour = (pulse == 0) ? colours[7][0][0] : (pulse == 1) ? colours[11][0][0] : colours[15][2][1];
+        return true;
+    default:
+        return false;
+    }
 }
 
 /******************************************************************************/

@@ -14,6 +14,11 @@
  *     - If either creature becomes unavailable while waiting (dies, leaves, is picked up...),
  *       the request is cancelled and nobody dies.
  *     - The cooldown (soul_transfer_cooldown game turns) starts when a possession ends.
+ *     - The Archon may possess the team's diggers (imps) freely, except while a request waits for
+ *       the Keeper: no sacrifice, no approval, and a running cooldown keeps running.
+ *     - Soul harvest: each enemy it defeats inside a digger shortens a running cooldown.
+ *     The creature an Archon is inside (its vessel) is enlarged; a digger is also faster and
+ *     stronger in melee. Both last until the Archon leaves it.
  * @par Comment:
  *     Everything here runs on the synced game path: the Archon's picks arrive as its possess
  *     clicks, the Keeper's answer as PckA_SoulTransferAnswer.
@@ -41,6 +46,7 @@
 #include "soul_transfer_gui.h"
 #include "thing_creature.h"
 #include "thing_data.h"
+#include "thing_stats.h"
 #include "user_roles.h"
 #include "post_inc.h"
 
@@ -111,6 +117,126 @@ static void team_message(PlayerNumber plyr_idx, const char *text)
 
 /******************************************************************************/
 
+/** How an Archon inhabits this creature, or SoulVsl_None. */
+enum SoulVesselKind get_soul_vessel_kind(const struct Thing *thing)
+{
+    if (is_neutral_thing(thing)) {
+        return SoulVsl_None;
+    }
+    // get_dungeon(), because creature stats are also computed while a map loads
+    const struct Dungeon *dungeon = get_dungeon(thing->owner);
+    if (dungeon_invalid(dungeon)) {
+        return SoulVsl_None;
+    }
+    const struct SoulTransfer *st = &dungeon->soul_transfer;
+    if ((st->vessel_idx == 0) || (st->vessel_idx != thing->index) || (st->vessel_creation != thing->creation_turn)) {
+        return SoulVsl_None;
+    }
+    return (enum SoulVesselKind)st->vessel_kind;
+}
+
+long soul_vessel_modify_size(const struct Thing *thing, long size)
+{
+    if (get_soul_vessel_kind(thing) == SoulVsl_None) {
+        return size;
+    }
+    return size * game.conf.rules[thing->owner].magic.soul_transfer_vessel_size / 100;
+}
+
+long soul_vessel_modify_speed(const struct Thing *thing, long speed)
+{
+    if (get_soul_vessel_kind(thing) != SoulVsl_Imp) {
+        return speed;
+    }
+    return speed * game.conf.rules[thing->owner].magic.soul_transfer_imp_speed / 100;
+}
+
+long soul_vessel_modify_strength(const struct Thing *thing, long strength)
+{
+    if (get_soul_vessel_kind(thing) != SoulVsl_Imp) {
+        return strength;
+    }
+    return strength * game.conf.rules[thing->owner].magic.soul_transfer_imp_strength / 100;
+}
+
+/** Size and speed are stored on the creature, so they're recomputed when it becomes or stops being a vessel. */
+static void refresh_vessel_stats(ThingIndex idx, GameTurn creation)
+{
+    if (idx == 0) {
+        return;
+    }
+    struct Thing *thing = thing_get(idx);
+    if (!thing_exists(thing) || !thing_is_creature(thing) || (thing->creation_turn != creation)) {
+        return;
+    }
+    struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+    set_creature_size_stuff(thing);
+    cctrl->max_speed = calculate_correct_creature_maxspeed(thing);
+}
+
+/** Tracks which creature the Archon is inside. Without an Archon (archon < 0) there is no vessel. */
+static void update_vessel(PlayerNumber plyr_idx, struct SoulTransfer *st, NetUserId archon)
+{
+    ThingIndex idx = 0;
+    GameTurn creation = 0;
+    if (archon >= 0) {
+        const ThingIndex controlled_idx = get_user_state(archon)->controlled_thing_idx;
+        const struct Thing *thing = thing_get(controlled_idx);
+        if ((controlled_idx != 0) && thing_exists(thing) && thing_is_creature(thing) && (thing->owner == plyr_idx)) {
+            idx = thing->index;
+            creation = thing->creation_turn;
+        }
+    }
+    if ((idx == st->vessel_idx) && (creation == st->vessel_creation)) {
+        return;
+    }
+    const ThingIndex old_idx = st->vessel_idx;
+    const GameTurn old_creation = st->vessel_creation;
+    st->vessel_idx = idx;
+    st->vessel_creation = creation;
+    if (idx == 0) {
+        st->vessel_kind = SoulVsl_None;
+    } else {
+        st->vessel_kind = (st->phase == SoulTr_Possessing) ? SoulVsl_Transfer : SoulVsl_Imp;
+    }
+    refresh_vessel_stats(old_idx, old_creation);
+    refresh_vessel_stats(idx, creation);
+}
+
+/** The Archon clicked a digger: it enters at once, dropping a half-made pick. */
+static void possess_digger(NetUserId user, PlayerNumber plyr_idx, struct SoulTransfer *st, struct Thing *thing)
+{
+    if (magic_use_available_power_on_thing(plyr_idx, user, PwrK_POSSESS, 0, thing->mappos.x.stl.num, thing->mappos.y.stl.num,
+        thing, PwMod_CastForFree) != Lb_SUCCESS) {
+        soul_transfer_hint(user, "Cannot be possessed");
+        return;
+    }
+    clear_pair(st);
+}
+
+/** Soul harvest: an enemy defeated (killed or knocked out) by an Archon's digger shortens the running cooldown. */
+void soul_transfer_harvest(const struct Thing *killer, const struct Thing *victim)
+{
+    if (!thing_exists(killer) || (get_soul_vessel_kind(killer) != SoulVsl_Imp) || !players_are_enemies(killer->owner, victim->owner)) {
+        return;
+    }
+    struct SoulTransfer *st = &get_dungeon(killer->owner)->soul_transfer;
+    const GameTurn now = get_gameturn();
+    if ((st->phase != SoulTr_Cooldown) || (st->phase_deadline <= now)) {
+        return;
+    }
+    const GameTurnDelta before = st->phase_deadline - now;
+    const GameTurnDelta after = max(0, before - game.conf.rules[killer->owner].magic.soul_transfer_harvest);
+    st->phase_deadline = now + after;
+    // Local feedback only. The alarm normally rings on one exact turn, which this may have skipped.
+    const NetUserId archon = seat_user_with_role(killer->owner, UsrRole_Archon);
+    const GameTurnDelta alarm = SOUL_TRANSFER_ALARM_SECONDS * turns_per_second;
+    if ((archon >= 0) && (before > alarm) && (after < alarm)) {
+        soul_transfer_cooldown_alarm(archon);
+    }
+    soul_transfer_hint(archon, "Soul harvested!");
+}
+
 /** Runs one game turn of the soul transfer cycle of a team. Teams without an Archon are left alone. */
 void process_soul_transfer(PlayerNumber plyr_idx)
 {
@@ -119,6 +245,7 @@ void process_soul_transfer(PlayerNumber plyr_idx)
         return;
     }
     NetUserId archon = seat_user_with_role(plyr_idx, UsrRole_Archon);
+    update_vessel(plyr_idx, st, archon);
     if (archon < 0) {
         return;
     }
@@ -195,16 +322,31 @@ void soul_transfer_archon_pick(NetUserId user, struct Thing *thing)
     }
     const PlayerNumber plyr_idx = get_user_state(user)->player_id;
     struct SoulTransfer *st = get_team_soul_transfer(plyr_idx);
-    if ((st == NULL) || (st->phase != SoulTr_Ready)) {
-        // the HUD already shows the cooldown or the pending request
+    if (st == NULL) {
         return;
     }
-    if (seat_user_with_role(plyr_idx, UsrRole_Keeper) < 0) {
-        soul_transfer_hint(user, "No Keeper to approve");
+    const struct UserState *ustate = get_user_state(user);
+    if ((ustate->controlled_thing_idx != 0) || (ustate->instance_num == PI_DirctCtrl)) {
+        return; // already inside a creature, or entering one
+    }
+    if ((st->phase != SoulTr_Cooldown) && (st->phase != SoulTr_Ready)) {
+        // the HUD already shows the pending request
         return;
     }
     if (thing_is_invalid(thing) || thing_is_invalid(available_creature(thing->index, thing->creation_turn, plyr_idx))) {
         soul_transfer_hint(user, "Pick a free creature of yours");
+        return;
+    }
+    if (thing_is_creature_special_digger(thing)) {
+        possess_digger(user, plyr_idx, st, thing);
+        return;
+    }
+    if (st->phase == SoulTr_Cooldown) {
+        soul_transfer_hint(user, "Only imps for now");
+        return;
+    }
+    if (seat_user_with_role(plyr_idx, UsrRole_Keeper) < 0) {
+        soul_transfer_hint(user, "No Keeper to approve");
         return;
     }
     if (st->target_idx == 0) {

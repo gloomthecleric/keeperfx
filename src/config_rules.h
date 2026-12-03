@@ -143,6 +143,10 @@ struct MagicRulesConfig {
     TbBool allow_instant_charge_up;
     GameTurnDelta soul_transfer_cooldown;      /**< Archon: turns after a possession ends before the next soul transfer. */
     GameTurnDelta soul_transfer_decision_time; /**< Keeper: turns to answer a soul transfer request before both creatures die. */
+    int32_t soul_transfer_vessel_size;  /**< Size of a creature an Archon is inside, in percent. */
+    int32_t soul_transfer_imp_speed;    /**< Speed of a digger an Archon possesses, in percent. */
+    int32_t soul_transfer_imp_strength; /**< Melee strength of such a digger, in percent. */
+    GameTurnDelta soul_transfer_harvest; /**< Turns such a digger takes off the cooldown per defeated enemy. */
 };
 
 struct RoomRulesConfig {

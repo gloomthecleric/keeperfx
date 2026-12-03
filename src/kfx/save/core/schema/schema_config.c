@@ -554,6 +554,10 @@ SAVE_STRUCT(MagicRulesConfig, struct MagicRulesConfig,
     SAVE_FIELD(struct MagicRulesConfig, allow_instant_charge_up, SV_BOOL8),
     SAVE_FIELD(struct MagicRulesConfig, soul_transfer_cooldown, SV_I32),
     SAVE_FIELD(struct MagicRulesConfig, soul_transfer_decision_time, SV_I32),
+    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_vessel_size, SV_I32),
+    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_imp_speed, SV_I32),
+    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_imp_strength, SV_I32),
+    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_harvest, SV_I32),
 );
 
 SAVE_STRUCT(ManufactureData, struct ManufactureData,

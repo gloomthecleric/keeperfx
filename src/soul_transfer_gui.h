@@ -31,6 +31,7 @@ void soul_transfer_hint(NetUserId user, const char *fmt_str, ...);
 void soul_transfer_smack_back(NetUserId archon);
 void soul_transfer_cooldown_alarm(NetUserId archon);
 void draw_soul_transfer_hud(void);
+TbBool soul_vessel_glow(const struct Thing *thing, TbPixel *colour);
 const struct TbSprite *soul_transfer_marker_sprite(const struct Thing *thing);
 /******************************************************************************/
 #ifdef __cplusplus

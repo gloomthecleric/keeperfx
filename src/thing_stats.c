@@ -36,6 +36,7 @@
 #include "player_data.h"
 #include "player_instances.h"
 #include "player_utils.h"
+#include "soul_transfer.h"
 #include "thing_effects.h"
 #include "thing_list.h"
 #include "thing_physics.h"
@@ -687,6 +688,7 @@ long calculate_correct_creature_strength(const struct Thing *thing)
     struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
     struct CreatureModelConfig* crconf = creature_stats_get_from_thing(thing);
     long max_param = compute_creature_max_strength(crconf->strength, cctrl->exp_level);
+    max_param = soul_vessel_modify_strength(thing, max_param);
     // Apply modifier.
     if (!is_neutral_thing(thing))
     {
@@ -752,6 +754,7 @@ long calculate_correct_creature_maxspeed(const struct Thing *thing)
         speed *= 2;
     if (creature_under_spell_effect(thing, CSAfF_Slow))
         speed /= 2;
+    speed = soul_vessel_modify_speed(thing, speed);
     // Apply modifier.
     if (!is_neutral_thing(thing))
     {

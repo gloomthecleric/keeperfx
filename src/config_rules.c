@@ -157,6 +157,10 @@ static const struct NamedField rules_magic_named_fields[] = {
   {"ALLOWINSTANTCHARGEUP",           0, field_t(struct RulesConfig, magic.allow_instant_charge_up),   0,        0,        1,NULL,value_default, assign_default},
   {"SOULTRANSFERCOOLDOWN",           0, field_t(struct RulesConfig, magic.soul_transfer_cooldown),     1200,     0, INT32_MAX,NULL,value_default, assign_default},
   {"SOULTRANSFERDECISIONTIME",       0, field_t(struct RulesConfig, magic.soul_transfer_decision_time), 140,     1, INT32_MAX,NULL,value_default, assign_default},
+  {"SOULTRANSFERVESSELSIZE",         0, field_t(struct RulesConfig, magic.soul_transfer_vessel_size),  200,     1,      1000,NULL,value_default, assign_default},
+  {"SOULTRANSFERIMPSPEED",           0, field_t(struct RulesConfig, magic.soul_transfer_imp_speed),    150,     1,      1000,NULL,value_default, assign_default},
+  {"SOULTRANSFERIMPSTRENGTH",        0, field_t(struct RulesConfig, magic.soul_transfer_imp_strength), 200,     1,      1000,NULL,value_default, assign_default},
+  {"SOULTRANSFERHARVEST",            0, field_t(struct RulesConfig, magic.soul_transfer_harvest),      200,     0, INT32_MAX,NULL,value_default, assign_default},
   {NULL},
 };
 

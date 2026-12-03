@@ -101,6 +101,7 @@
 #include "thing_physics.h"
 #include "thing_shots.h"
 #include "thing_stats.h"
+#include "soul_transfer.h"
 #include "thing_traps.h"
 #include "lua_triggers.h"
 #include "lua_cfg_funcs.h"
@@ -3488,6 +3489,7 @@ struct Thing *kill_creature(struct Thing *creatng, struct Thing *killertng, Play
         }
     }
     update_kills_counters(creatng, killertng, killer_plyr_idx, flags);
+    soul_transfer_harvest(killertng, creatng);
 
     // 'killertng' could be a trap, so verify if it has valid creature control before increasing the kill count and adjusting its anger.
     struct CreatureControl* cctrlgrp = creature_control_get_from_thing(killertng);

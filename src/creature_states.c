@@ -1749,6 +1749,7 @@ void set_creature_size_stuff(struct Thing *creatng)
     else
     {
         creatng->sprite_size = game.conf.crtr_conf.sprite_size + (game.conf.crtr_conf.sprite_size * game.conf.crtr_conf.exp.size_increase_on_exp * cctrl->exp_level) / 100;
+        creatng->sprite_size = soul_vessel_modify_size(creatng, creatng->sprite_size);
     }
 }
 

@@ -37,6 +37,7 @@
 #include "keeperfx.hpp"
 #include "engine_render.h"
 #include "player_instances.h"
+#include "soul_transfer_gui.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -571,6 +572,17 @@ void update_creature_graphic_anim(struct Thing *thing, const struct CreatureCont
 }
 
 
+/** The tint of a creature outside of freezing and combat blinks: none, or the glow of an Archon's vessel. */
+static void tint_thing_normally(struct Thing *thing)
+{
+    TbPixel glow;
+    if (soul_vessel_glow(thing, &glow)) {
+        tint_thing(thing, glow, 1);
+    } else {
+        untint_thing(thing);
+    }
+}
+
 void update_creature_graphic_tint(struct Thing *thing)
 {
     struct CreatureControl* cctrl = creature_control_get_from_thing(thing);
@@ -580,11 +592,11 @@ void update_creature_graphic_tint(struct Thing *thing)
     } else
     if (((cctrl->combat_flags & CmbtF_Melee) == 0) && ((cctrl->combat_flags & CmbtF_Ranged) == 0))
     {
-        untint_thing(thing);
+        tint_thing_normally(thing);
     } else
     if (((get_gameturn() % 3) == 0) || is_hero_thing(thing))
     {
-        untint_thing(thing);
+        tint_thing_normally(thing);
     } else
     {
         tint_thing(thing, possession_hit_colours[get_player_color_idx(thing->owner)], 1);

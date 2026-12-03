@@ -32,6 +32,13 @@ enum SoulTransferPhase {
     SoulTr_Possessing,   /**< The Archon is inside the target. */
 };
 
+/** How an Archon inhabits its current creature. */
+enum SoulVesselKind {
+    SoulVsl_None = 0,
+    SoulVsl_Transfer, /**< Entered by a soul transfer: huge. */
+    SoulVsl_Imp,      /**< A digger, always possessed for free: huge, faster and stronger in melee. */
+};
+
 #pragma pack(1)
 /** Soul transfer state of one dungeon (one team). Synced and saved, part of struct Dungeon. */
 struct SoulTransfer {
@@ -41,6 +48,9 @@ struct SoulTransfer {
     GameTurn target_creation;
     ThingIndex sacrifice_idx;
     GameTurn sacrifice_creation;
+    ThingIndex vessel_idx; /**< The creature the Archon is inside right now, or 0. */
+    GameTurn vessel_creation;
+    unsigned char vessel_kind; /**< enum SoulVesselKind */
 };
 #pragma pack()
 
@@ -51,6 +61,11 @@ TbBool soul_transfer_take_archon_pick(NetUserId user, const struct Packet *pckt)
 void soul_transfer_archon_pick(NetUserId user, struct Thing *thing);
 void soul_transfer_keeper_answer(NetUserId user, TbBool approve);
 TbBool soul_transfer_awaits_local_keeper(void);
+void soul_transfer_harvest(const struct Thing *killer, const struct Thing *victim);
+enum SoulVesselKind get_soul_vessel_kind(const struct Thing *thing);
+long soul_vessel_modify_size(const struct Thing *thing, long size);
+long soul_vessel_modify_speed(const struct Thing *thing, long speed);
+long soul_vessel_modify_strength(const struct Thing *thing, long strength);
 /******************************************************************************/
 #ifdef __cplusplus
 }

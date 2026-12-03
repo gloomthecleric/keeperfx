@@ -431,6 +431,9 @@ SAVE_STRUCT(SoulTransfer, struct SoulTransfer,
     SAVE_FIELD(struct SoulTransfer, target_creation, SV_U32),
     SAVE_FIELD(struct SoulTransfer, sacrifice_idx, SV_U16),
     SAVE_FIELD(struct SoulTransfer, sacrifice_creation, SV_U32),
+    SAVE_FIELD(struct SoulTransfer, vessel_idx, SV_U16),
+    SAVE_FIELD(struct SoulTransfer, vessel_creation, SV_U32),
+    SAVE_FIELD(struct SoulTransfer, vessel_kind, SV_U8),
 );
 
 SAVE_STRUCT(HandRule, struct HandRule,
