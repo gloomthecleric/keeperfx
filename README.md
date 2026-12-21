@@ -8,16 +8,21 @@ Each team shares one dungeon:
 - The **Keeper** runs the dungeon as usual.
 - The **Archon** can't build or command. It fights by possessing the team's creatures.
 
-**Soul transfer:** the Archon picks a creature to enter and another, worth at least as much, to sacrifice. The Keeper has
-7 seconds to approve or refuse. If the Keeper doesn't answer, both creatures die. After a possession ends, the next soul
-transfer takes 60 seconds to recharge.
+**Soul transfer:** the Archon presses Y to choose a creature to enter and another of the same kind to sacrifice. It costs
+the Keeper gold: the stronger the creature, the higher the price. The Keeper has 7 seconds to approve or refuse. If the
+Keeper doesn't answer, both creatures die, or only the chosen one if the gold wasn't there. After a possession ends, the
+next soul transfer takes 60 seconds to recharge.
+
+**Titans:** a level 10 creature becomes gigantic and slow, and every player is warned. When two enemy titans meet, they're
+locked into single combat until one falls or 2 minutes pass. Nobody else can interfere.
 
 **Imps are free:** the Archon can possess the team's imps without a sacrifice. They grow huge, move faster and hit harder,
 and every enemy they defeat takes 10 seconds off the recharge.
 
-To play, get the [latest release](https://github.com/gloomthecleric/keeperfx/releases) and follow its instructions.
+To play, get the newest version from the [releases page](https://github.com/gloomthecleric/keeperfx/releases) and follow its instructions.
 
-Gloomlight is an unofficial fork and isn't affiliated with the KeeperFX team. Please don't report Gloomlight problems to them.
+Gloomlight is an unofficial fork and isn't affiliated with the KeeperFX team. Please don't report Gloomlight problems to them:
+use [this fork's issues](https://github.com/gloomthecleric/keeperfx/issues) for bugs and feature requests.
 Everything below is the original KeeperFX README.
 
 ---
