@@ -434,6 +434,13 @@ SAVE_STRUCT(SoulTransfer, struct SoulTransfer,
     SAVE_FIELD(struct SoulTransfer, vessel_idx, SV_U16),
     SAVE_FIELD(struct SoulTransfer, vessel_creation, SV_U32),
     SAVE_FIELD(struct SoulTransfer, vessel_kind, SV_U8),
+    SAVE_FIELD(struct SoulTransfer, duel_rival, SV_U8),
+    SAVE_FIELD(struct SoulTransfer, duel_deadline, SV_U32),
+    SAVE_FIELD(struct SoulTransfer, duel_rest_until, SV_U32),
+    SAVE_FIELD(struct SoulTransfer, duel_x, SV_I32),
+    SAVE_FIELD(struct SoulTransfer, duel_y, SV_I32),
+    SAVE_FIELD(struct SoulTransfer, duel_safe_x, SV_I32),
+    SAVE_FIELD(struct SoulTransfer, duel_safe_y, SV_I32),
 );
 
 SAVE_STRUCT(HandRule, struct HandRule,

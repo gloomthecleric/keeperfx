@@ -217,6 +217,12 @@ static const struct NamedField rules_archon_named_fields[] = {
   {"SOULTRANSFERGOLDPERWORTH",       0, field_t(struct RulesConfig, archon.soul_transfer_gold_per_worth), 50,    0,    100000,NULL,value_default, assign_default},
   {"SOULTRANSFERGOLDPERLEVEL",       0, field_t(struct RulesConfig, archon.soul_transfer_gold_per_level), 15,    0,     10000,NULL,value_default, assign_default},
   {"SOULTRANSFERSACRIFICEWORTH",     0, field_t(struct RulesConfig, archon.soul_transfer_sacrifice_worth), 0,    0,       100,NULL,value_default, assign_default},
+  {"SOULTRANSFERTITANSIZE",          0, field_t(struct RulesConfig, archon.soul_transfer_titan_size),   400,     1,      1000,NULL,value_default, assign_default},
+  {"SOULTRANSFERTITANSPEED",         0, field_t(struct RulesConfig, archon.soul_transfer_titan_speed),   60,     1,      1000,NULL,value_default, assign_default},
+  {"SOULDUELRANGE",                  0, field_t(struct RulesConfig, archon.soul_duel_range),             12,     0,       100,NULL,value_default, assign_default},
+  {"SOULDUELARENA",                  0, field_t(struct RulesConfig, archon.soul_duel_arena),             12,     1,       100,NULL,value_default, assign_default},
+  {"SOULDUELTIME",                   0, field_t(struct RulesConfig, archon.soul_duel_time),            2400,     1, INT32_MAX,NULL,value_default, assign_default},
+  {"SOULDUELREST",                   0, field_t(struct RulesConfig, archon.soul_duel_rest),             600,     0, INT32_MAX,NULL,value_default, assign_default},
   {NULL},
 };
 

@@ -56,6 +56,7 @@
 #include "bflib_planar.h"
 #include "kfx/profiling/KfxProfilingC.h"
 #include "kfx/ai/TargetSearchProbe.h"
+#include "soul_duel.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -2290,6 +2291,9 @@ TbBool electricity_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, c
     MapCoord max_dist, HitPoints max_damage, PlayerNumber owner)
 {
     TbBool affected = false;
+    if (soul_duel_shields(tngdst, tngsrc)) {
+        return false;
+    }
     if (!line_of_sight_3d(pos, &tngdst->mappos)) {
         max_dist /= 3;
     }

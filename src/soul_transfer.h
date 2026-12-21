@@ -38,6 +38,7 @@ enum SoulVesselKind {
     SoulVsl_None = 0,
     SoulVsl_Transfer, /**< Entered by a soul transfer: huge. */
     SoulVsl_Imp,      /**< A digger, always possessed for free: huge, faster and stronger in melee. */
+    SoulVsl_Titan,    /**< A level 10 creature entered by a soul transfer: gigantic and slow, see soul_duel.c. */
 };
 
 #pragma pack(1)
@@ -52,6 +53,13 @@ struct SoulTransfer {
     ThingIndex vessel_idx; /**< The creature the Archon is inside right now, or 0. */
     GameTurn vessel_creation;
     unsigned char vessel_kind; /**< enum SoulVesselKind */
+    unsigned char duel_rival; /**< Single combat: player number of the other team plus 1, or 0 for none. */
+    GameTurn duel_deadline;   /**< When it ends as a draw. */
+    GameTurn duel_rest_until; /**< No new single combat before this turn. */
+    int32_t duel_x; /**< Center of the arena. */
+    int32_t duel_y;
+    int32_t duel_safe_x; /**< Where this team's titan last stood inside the arena. */
+    int32_t duel_safe_y;
 };
 #pragma pack()
 

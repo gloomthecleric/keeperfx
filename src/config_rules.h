@@ -195,6 +195,12 @@ struct ArchonRulesConfig {
     int32_t soul_transfer_gold_per_worth;  /**< Keeper: gold paid per point of the vessel's creature score. */
     int32_t soul_transfer_gold_per_level;  /**< Added to that price for each level above the first, in percent. */
     int32_t soul_transfer_sacrifice_worth; /**< Least worth of the sacrifice, in percent of the vessel's. */
+    int32_t soul_transfer_titan_size;  /**< Size of a titan (a level 10 vessel), in percent. */
+    int32_t soul_transfer_titan_speed; /**< Movement speed of a titan, in percent. */
+    int32_t soul_duel_range;           /**< Subtiles between two enemy titans at which their single combat starts, 0 for never. */
+    int32_t soul_duel_arena;           /**< Radius of the arena of a single combat, in subtiles. */
+    GameTurnDelta soul_duel_time;      /**< Turns until a single combat ends as a draw. */
+    GameTurnDelta soul_duel_rest;      /**< Turns after a single combat before its teams can start another. */
 };
 
 struct SacrificesRulesConfig {

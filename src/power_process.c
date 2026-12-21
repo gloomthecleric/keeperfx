@@ -49,6 +49,7 @@
 #include "observer.h"
 
 #include "keeperfx.hpp"
+#include "soul_duel.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -350,7 +351,7 @@ void god_lightning_choose_next_creature(struct Thing *shotng)
         // Per-thing code
         //TODO use hit_type instead of hard coded conditions
         if (!players_are_mutual_allies(shotng->owner,thing->owner) && !thing_is_picked_up(thing)
-            && !creature_is_being_unconscious(thing) && !creature_is_dying(thing))
+            && !creature_is_being_unconscious(thing) && !creature_is_dying(thing) && !creature_in_soul_duel(thing))
         {
             long dist = get_2d_distance(&shotng->mappos, &thing->mappos);
             if (dist < best_dist)

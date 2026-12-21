@@ -64,6 +64,7 @@
 #include "creature_instances.h"
 #include "map_locations.h"
 #include "lua_triggers.h"
+#include "soul_duel.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -237,6 +238,10 @@ TbBool can_cast_power_on_thing(PlayerNumber plyr_idx, const struct Thing *thing,
     SYNCDBG(18,"Starting for %s on %s index %d",power_code_name(pwkind),thing_model_name(thing),(int)thing->index);
     // Picked up things are immune to spells
     if (thing_is_picked_up(thing)) {
+        return false;
+    }
+    // Keepers can't interfere with single combat
+    if (creature_in_soul_duel(thing)) {
         return false;
     }
     struct PowerConfigStats *powerst;

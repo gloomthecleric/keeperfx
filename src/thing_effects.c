@@ -51,6 +51,7 @@
 #include "thing_shots.h"
 #include "thing_stats.h"
 #include <math.h>
+#include "soul_duel.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -1018,6 +1019,9 @@ TbBool explosion_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, con
     }
     TbBool affected = false;
     SYNCDBG(17,"Starting for %s, max damage %d, max blow %d, owner %d",thing_model_name(tngdst),(int)max_damage,(int)blow_strength,(int)owner);
+    if (soul_duel_shields(tngdst, get_parent_thing(tngsrc))) {
+        return false;
+    }
     if (nowibble_line_of_sight_3d(pos, &tngdst->mappos))
     {
         // Friendly fire usually causes less damage and at smaller distance
@@ -1450,6 +1454,9 @@ TbBool poison_cloud_affecting_thing(struct Thing *tngsrc, struct Thing *tngdst, 
             return affected;
         }
     } else {
+        return affected;
+    }
+    if (soul_duel_shields(tngdst, get_parent_thing(tngsrc))) {
         return affected;
     }
     if (line_of_sight_3d(pos, &tngdst->mappos))

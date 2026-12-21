@@ -10,6 +10,8 @@
  *     - The Keeper's popup, comparing the requested pair and showing the price.
  *     - Markers in the thought cloud over the vessel (Possess icon) and the sacrifice (Temple icon).
  *     - The "smacked back" feedback when the Keeper refuses, and the cooldown alarm.
+ *     - The spectacle for all players: the banner when a titan appears, and the health bars,
+ *       banners and music of single combat (soul_duel.c).
  *     - Short personal hints for the Archon.
  * @par Comment:
  *     Local only. Everything reads the synced state but never changes it.
@@ -20,11 +22,16 @@
 #include "kfx/renderer/RendererManager.h"
 #include "soul_transfer_gui.h"
 
+#include "bflib_fileio.h"
 #include "bflib_keybrd.h"
+#include "bflib_sndlib.h"
+#include "bflib_sound.h"
 #include "bflib_sprfnt.h"
 #include "bflib_vidraw.h"
 #include "bflib_video.h"
+#include "config.h"
 #include "config_creature.h"
+#include "config_keeperfx.h"
 #include "config_magic.h"
 #include "config_sounds.h"
 #include "config_strings.h"
@@ -48,6 +55,8 @@
 #include "player_data.h"
 #include "player_instances.h"
 #include "room_data.h"
+#include "net_game.h"
+#include "soul_duel.h"
 #include "soul_transfer.h"
 #include "sounds.h"
 #include "thing_creature.h"
@@ -91,6 +100,18 @@ extern "C" {
 /** The glow of a vessel pulses dim, mid, bright, mid. */
 #define GLOW_PULSE_STEPS 4
 #define GLOW_STEP_TURNS 3
+
+/** The banner all players see: how long it stays (shorter when the fighters need to see), and how often it changes colour. */
+#define BANNER_SECONDS 6
+#define BANNER_SECONDS_FIGHT 2
+#define BANNER_FLASH_TURNS 6
+#define BANNER_TEXT_SCALE 2
+#define COLOUR_BANNER_BRIGHT     colours[15][15][4]
+#define COLOUR_BANNER_DARK       colours[15][4][2]
+#define COLOUR_BANNER_BOX        colours[0][0][0]
+
+/** The battle music of single combat, in fxdata: another file in the music folder would shift the numbered tracks. */
+#define DUEL_MUSIC_FILE "soulduel.ogg"
 
 /** The countdown bar flashes during its last seconds. */
 #define COUNTDOWN_FLASH_SECONDS 2
@@ -1065,6 +1086,174 @@ const struct TbSprite *soul_transfer_marker_sprite(const struct Thing *thing)
     return NULL;
 }
 
+/******************************************************************************/
+// The spectacle: what all players see and hear of titans and their single combat.
+
+static char banner_text[SOUL_TRANSFER_HUD_LINE_LEN];
+static GameTurn banner_start_turn = 0;
+static GameTurn banner_until_turn = 0;
+
+/** Shows a large flashing message in the middle of everyone's screen, with a sound. */
+static void show_banner(int seconds, const char *fmt_str, ...)
+{
+    va_list val;
+    va_start(val, fmt_str);
+    vsnprintf(banner_text, sizeof(banner_text), fmt_str, val);
+    va_end(val);
+    banner_start_turn = get_gameturn();
+    banner_until_turn = banner_start_turn + seconds * turns_per_second;
+    play_non_3d_sample(snd_spell_armageddon);
+}
+
+/** The name of the user playing a team's Keeper, never empty. */
+static const char *team_keeper_name(PlayerNumber plyr_idx)
+{
+    const char *name = network_user_name(seat_user_with_role(plyr_idx, UsrRole_Keeper));
+    return ((name != NULL) && (name[0] != '\0')) ? name : "Unknown";
+}
+
+void soul_titan_announce(PlayerNumber plyr_idx)
+{
+    show_banner(BANNER_SECONDS, "Keeper '%s' has summoned a terrifying power", team_keeper_name(plyr_idx));
+}
+
+void soul_duel_announce_start(void)
+{
+    show_banner(BANNER_SECONDS_FIGHT, "SINGLE COMBAT!");
+}
+
+/** @param winner The winning team, or -1 for a draw. */
+void soul_duel_announce_end(PlayerNumber winner)
+{
+    if (winner >= 0) {
+        show_banner(BANNER_SECONDS, "The titan of Keeper '%s' is victorious!", team_keeper_name(winner));
+    } else {
+        show_banner(BANNER_SECONDS, "The titans part. Nobody has won.");
+    }
+}
+
+/** Plays the battle music during single combat and returns to the level's music afterwards.
+ * game.music_track and game.music_fname keep naming the level's music, so that's what a saved game resumes. */
+void soul_duel_update_music(TbBool any_duel)
+{
+    static TbBool playing = false;
+    static TbBool unavailable = false;
+    if ((!any_duel && !playing) || ((features_enabled & Ft_NoCdMusic) == 0)) {
+        return;
+    }
+    if (!any_duel) {
+        playing = false;
+        if ((game.music_track < 0) && (game.music_fname[0] != '\0')) {
+            play_music(game.music_fname);
+        } else {
+            play_music_track(max(0, (int)game.music_track));
+        }
+        return;
+    }
+    if (unavailable) {
+        return;
+    }
+    // called every turn, because loading or resyncing a game restarts the level's music; it does nothing if already playing
+    const char *path = prepare_file_path(FGrp_FxData, DUEL_MUSIC_FILE);
+    if (!playing && !LbFileExists(path)) {
+        WARNLOG("No battle music: %s is missing", path);
+        unavailable = true;
+        return;
+    }
+    const int8_t level_track = game.music_track;
+    char level_fname[sizeof(game.music_fname)];
+    memcpy(level_fname, game.music_fname, sizeof(level_fname));
+    playing = true;
+    unavailable = !play_music(path);
+    game.music_track = level_track;
+    memcpy(game.music_fname, level_fname, sizeof(level_fname));
+}
+
+static void draw_banner(void)
+{
+    const GameTurn now = get_gameturn();
+    if ((now >= banner_until_turn) || (now < banner_start_turn)) {
+        return; // over, or left from an earlier game
+    }
+    LbTextSetFont(winfont);
+    const long view_x = local_state.engine_window_x;
+    const long view_w = local_state.engine_window_width;
+    int tx_units_per_px = BANNER_TEXT_SCALE * font_size_units_per_px(chat_font_size);
+    tx_units_per_px = max(4, min(tx_units_per_px, (int)(view_w * 15 / max(1L, (long)LbTextStringWidth(banner_text)))));
+    const long line_h = LbTextLineHeight() * tx_units_per_px / 16;
+    const long y = MyScreenHeight / 4;
+    const TbBool bright = ((now - banner_start_turn) / BANNER_FLASH_TURNS) % 2 == 0;
+    const TbPixel colour = bright ? COLOUR_BANNER_BRIGHT : COLOUR_BANNER_DARK;
+    const long edge = max(1L, line_h / 12);
+    RendererSetDrawFlags(0);
+    LbDrawBox(view_x, y - line_h / 2, view_w, 2 * line_h, colour);
+    LbDrawBox(view_x, y - line_h / 2 + edge, view_w, 2 * line_h - 2 * edge, COLOUR_BANNER_BOX);
+    draw_text_line(view_x, y, view_w, tx_units_per_px, Lb_TEXT_HALIGN_CENTER | Lb_TEXT_ONE_COLOR, colour, banner_text);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
+}
+
+/** One side of the single combat display: the Keeper's name, the titan, and its health.
+ * @param mirrored The bar empties towards the right instead of the left. */
+static void draw_duel_side(PlayerNumber plyr_idx, long x, long y, long w, int tx_units_per_px, TbBool mirrored)
+{
+    const struct Thing *titan = get_team_titan(plyr_idx);
+    if (thing_is_invalid(titan)) {
+        return;
+    }
+    char name[64];
+    char text[SOUL_TRANSFER_HUD_LINE_LEN];
+    creature_short_name(titan, name, sizeof(name));
+    snprintf(text, sizeof(text), "%s: %s", team_keeper_name(plyr_idx), name);
+    const long line_h = LbTextLineHeight() * tx_units_per_px / 16;
+    draw_text_line(x, y, w, tx_units_per_px, mirrored ? Lb_TEXT_HALIGN_RIGHT : Lb_TEXT_HALIGN_LEFT, 0, text);
+    const long max_health = max(1L, (long)creature_control_get_from_thing(titan)->max_health);
+    const long fill = (long)((int64_t)w * clamp((long)titan->health, 0L, max_health) / max_health);
+    const long t = max(1L, line_h / 8);
+    LbDrawBox(x - t, y + line_h, w + 2 * t, line_h * 3 / 4 + 2 * t, COLOUR_BUTTON_FRAME);
+    LbDrawBox(x, y + line_h + t, w, line_h * 3 / 4, COLOUR_COUNTDOWN_EMPTY);
+    if (fill > 0) {
+        LbDrawBox(mirrored ? (x + w - fill) : x, y + line_h + t, fill, line_h * 3 / 4, COLOUR_COUNTDOWN);
+    }
+}
+
+/** The single combat display along the top: both titans' health with the time left between them. */
+static void draw_duel_bars(void)
+{
+    for (PlayerNumber plyr_idx = 0; plyr_idx < PLAYERS_COUNT; plyr_idx++)
+    {
+        const struct SoulTransfer *st = get_team_soul_transfer(plyr_idx);
+        if ((st == NULL) || (st->duel_rival == 0)) {
+            continue;
+        }
+        LbTextSetFont(winfont);
+        const int tx_units_per_px = font_size_units_per_px(chat_font_size);
+        const long view_x = local_state.engine_window_x;
+        const long view_w = local_state.engine_window_width;
+        const long margin = view_w / 16;
+        const long middle_w = view_w / 8;
+        const long side_w = (view_w - 2 * margin - middle_w) / 2;
+        const long y = MyScreenHeight / 100;
+        const long line_h = LbTextLineHeight() * tx_units_per_px / 16;
+        char text[SOUL_TRANSFER_HUD_LINE_LEN];
+        const int seconds = seconds_left(st->duel_deadline);
+        snprintf(text, sizeof(text), "%d:%02d", seconds / 60, seconds % 60);
+        RendererSetDrawFlags(0);
+        draw_duel_side(plyr_idx, view_x + margin, y, side_w, tx_units_per_px, false);
+        draw_duel_side(st->duel_rival - 1, view_x + margin + side_w + middle_w, y, side_w, tx_units_per_px, true);
+        draw_text_line(view_x + margin + side_w, y, middle_w, tx_units_per_px, Lb_TEXT_HALIGN_CENTER, 0, "VS");
+        draw_text_line(view_x + margin + side_w, y + line_h, middle_w, tx_units_per_px, Lb_TEXT_HALIGN_CENTER, 0, text);
+        LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
+        return; // one at a time: a third and fourth titan are too rare to draw twice
+    }
+}
+
+/** Draws what all players see, whatever their team. */
+void draw_soul_transfer_spectacle(void)
+{
+    draw_duel_bars();
+    draw_banner();
+}
+
 /** The pulsing glow of a creature an Archon is inside: gold for a free imp, blood red after a soul transfer.
  * @return False if the creature doesn't glow.
  */
@@ -1081,6 +1270,7 @@ TbBool soul_vessel_glow(const struct Thing *thing, TbPixel *colour)
         *colour = imp_pulse[step];
         return true;
     case SoulVsl_Transfer:
+    case SoulVsl_Titan:
         *colour = vessel_pulse[step];
         return true;
     default:

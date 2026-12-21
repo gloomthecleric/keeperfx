@@ -58,6 +58,7 @@
 #include "local_camera.h"
 
 #include "keeperfx.hpp"
+#include "soul_duel.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -1501,6 +1502,8 @@ HitTargetFlags collide_filter_thing_is_shootable(const struct Thing *thing, cons
     PlayerNumber shot_owner = -1;
     if (thing_exists(parntng))
         shot_owner = parntng->owner;
+    if (soul_duel_shields(thing, parntng))
+        return 0;
     return thing_is_shootable(thing, shot_owner, hit_targets);
 }
 

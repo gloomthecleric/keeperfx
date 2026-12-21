@@ -1085,6 +1085,7 @@ void redraw_display(void)
     }
     draw_archon_co_users();
     draw_soul_transfer_hud();
+    draw_soul_transfer_spectacle();
     draw_co_user_cursors();
     draw_eastegg();
     if (map_fade == PVT_None) {

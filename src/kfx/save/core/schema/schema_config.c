@@ -725,6 +725,12 @@ SAVE_STRUCT(ArchonRulesConfig, struct ArchonRulesConfig,
     SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_gold_per_worth, SV_I32),
     SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_gold_per_level, SV_I32),
     SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_sacrifice_worth, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_titan_size, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_titan_speed, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_duel_range, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_duel_arena, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_duel_time, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_duel_rest, SV_I32),
 );
 
 SAVE_STRUCT(RulesConfig, struct RulesConfig,

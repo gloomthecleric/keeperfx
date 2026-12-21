@@ -33,6 +33,11 @@ void soul_transfer_hint(NetUserId user, const char *fmt_str, ...);
 void soul_transfer_smack_back(NetUserId archon);
 void soul_transfer_cooldown_alarm(NetUserId archon);
 void draw_soul_transfer_hud(void);
+void soul_titan_announce(PlayerNumber plyr_idx);
+void soul_duel_announce_start(void);
+void soul_duel_announce_end(PlayerNumber winner);
+void soul_duel_update_music(TbBool any_duel);
+void draw_soul_transfer_spectacle(void);
 TbBool soul_vessel_glow(const struct Thing *thing, TbPixel *colour);
 const struct TbSprite *soul_transfer_marker_sprite(const struct Thing *thing);
 /******************************************************************************/

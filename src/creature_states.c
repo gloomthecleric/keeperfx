@@ -88,6 +88,7 @@
 #include "local_hand.h"
 #include "keeperfx.hpp"
 #include "kfx/ai/TargetSearchProbe.h"
+#include "soul_duel.h"
 #include "post_inc.h"
 
 #ifdef __cplusplus
@@ -4441,7 +4442,7 @@ TbBool creature_will_attack_creature(const struct Thing *fightng, const struct T
         || creature_is_being_unconscious(fightng) || creature_is_being_unconscious(enmtng)
         || thing_is_picked_up(fightng) || thing_is_picked_up(enmtng);
     TSP_ZONE_END(z_state);
-    if (bad_state)
+    if (bad_state || soul_duel_shields(enmtng, fightng))
     {
         TSP_INC(TSP_Rej_WillAttack_State);
         return false;
@@ -4527,6 +4528,10 @@ TbBool creature_will_attack_creature(const struct Thing *fightng, const struct T
  */
 TbBool creature_will_attack_creature_incl_til_death(const struct Thing *fightng, const struct Thing *enmtng)
 {
+    if (soul_duel_shields(enmtng, fightng))
+    {
+        return false;
+    }
     if (creature_is_being_unconscious(fightng) || creature_is_being_unconscious(enmtng))
     {
         return false;

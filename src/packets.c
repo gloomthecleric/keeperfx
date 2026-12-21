@@ -110,6 +110,7 @@
 #include "lua_triggers.h"
 #include "cursor_tag.h"
 #include "user_roles.h"
+#include "soul_duel.h"
 #include "soul_transfer.h"
 
 #include "keeperfx.hpp"
@@ -1200,7 +1201,7 @@ void process_user_packet(NetUserId user)
     apply_creature_input_packet_values(ustate, pckt);
     // Archons may only look around, chat and possess (user_roles.c);
     // their possess clicks are soul transfer picks instead (soul_transfer.c)
-    if (soul_transfer_take_archon_pick(user, pckt) || !user_role_allows_packet(user, pckt)) {
+    if (soul_transfer_take_archon_pick(user, pckt) || !user_role_allows_packet(user, pckt) || soul_duel_blocks_packet(user, pckt)) {
         SYNCDBG(6, "Dropping action %d of archon user %d", (int)pckt->action, (int)user);
         TbBool had_camera_position = packet_action_has_camera_position(pckt->action);
         pckt->action = PckA_None;

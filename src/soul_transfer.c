@@ -22,6 +22,8 @@
  *     - Soul harvest: each enemy it defeats inside a digger shortens a running cooldown.
  *     The creature an Archon is inside (its vessel) is enlarged; a digger is also faster and
  *     stronger in melee. Both last until the Archon leaves it.
+ *     - A level 10 creature entered by a soul transfer is a titan: gigantic, slow, and announced to
+ *       all players. Two enemy titans that meet are locked into single combat, see soul_duel.c.
  * @par Comment:
  *     Everything here runs on the synced game path: the Archon's picks arrive as its possess
  *     clicks or, from its chooser window, as PckA_SoulTransferRequest; the Keeper's answer as
@@ -184,15 +186,23 @@ enum SoulVesselKind get_soul_vessel_kind(const struct Thing *thing)
 
 long soul_vessel_modify_size(const struct Thing *thing, long size)
 {
-    if (get_soul_vessel_kind(thing) == SoulVsl_None) {
+    const enum SoulVesselKind kind = get_soul_vessel_kind(thing);
+    if (kind == SoulVsl_None) {
         return size;
+    }
+    if (kind == SoulVsl_Titan) {
+        return size * game.conf.rules[thing->owner].archon.soul_transfer_titan_size / 100;
     }
     return size * game.conf.rules[thing->owner].archon.soul_transfer_vessel_size / 100;
 }
 
 long soul_vessel_modify_speed(const struct Thing *thing, long speed)
 {
-    if (get_soul_vessel_kind(thing) != SoulVsl_Imp) {
+    const enum SoulVesselKind kind = get_soul_vessel_kind(thing);
+    if (kind == SoulVsl_Titan) {
+        return max(1L, speed * game.conf.rules[thing->owner].archon.soul_transfer_titan_speed / 100);
+    }
+    if (kind != SoulVsl_Imp) {
         return speed;
     }
     return speed * game.conf.rules[thing->owner].archon.soul_transfer_imp_speed / 100;
@@ -243,8 +253,13 @@ static void update_vessel(PlayerNumber plyr_idx, struct SoulTransfer *st, NetUse
     st->vessel_creation = creation;
     if (idx == 0) {
         st->vessel_kind = SoulVsl_None;
+    } else if (st->phase != SoulTr_Possessing) {
+        st->vessel_kind = SoulVsl_Imp;
+    } else if (creature_control_get_from_thing(thing_get(idx))->exp_level >= CREATURE_MAX_LEVEL - 1) {
+        st->vessel_kind = SoulVsl_Titan;
+        soul_titan_announce(plyr_idx);
     } else {
-        st->vessel_kind = (st->phase == SoulTr_Possessing) ? SoulVsl_Transfer : SoulVsl_Imp;
+        st->vessel_kind = SoulVsl_Transfer;
     }
     refresh_vessel_stats(old_idx, old_creation);
     refresh_vessel_stats(idx, creation);
