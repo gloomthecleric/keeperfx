@@ -6,6 +6,8 @@
  * @par Purpose:
  *     - A status box in the free area below the side panel: the Archon's cooldown, readiness
  *       and current pick, or the Keeper's view of its Archon and of a pending request.
+ *     - The Archon's chooser window: its creatures with their prices, and matching sacrifices.
+ *     - The Keeper's popup, comparing the requested pair and showing the price.
  *     - Markers in the thought cloud over the vessel (Possess icon) and the sacrifice (Temple icon).
  *     - The "smacked back" feedback when the Keeper refuses, and the cooldown alarm.
  *     - Short personal hints for the Archon.
@@ -31,6 +33,7 @@
 #include "creature_graphics.h"
 #include "custom_sprites.h"
 #include "dungeon_data.h"
+#include "front_input.h"
 #include "frontend.h"
 #include "frontmenu_ingame_evnt.h"
 #include "frontmenu_ingame_tabs.h"
@@ -43,6 +46,7 @@
 #include "kjm_input.h"
 #include "packets.h"
 #include "player_data.h"
+#include "player_instances.h"
 #include "room_data.h"
 #include "soul_transfer.h"
 #include "sounds.h"
@@ -59,8 +63,38 @@ extern "C" {
 /******************************************************************************/
 #define SOUL_TRANSFER_HINT_SECONDS 4
 #define SOUL_TRANSFER_SMACK_PAIN 8
-#define SOUL_TRANSFER_HUD_LINES 5
+#define SOUL_TRANSFER_HUD_LINES 6
+#define POPUP_TEXT_LINES 15 /* text lines that fit the height of the Keeper's popup */
 #define SOUL_TRANSFER_HUD_LINE_LEN 96
+
+/** Side panel place filler sprite, and the bevelled rim around its recessed area, in sprite units. */
+#define PLACEFILLER_WIDTH 140
+#define PLACEFILLER_HEIGHT 80
+#define PLACEFILLER_RIM 10
+
+/** Palette colours, as colours[red][green][blue] with components 0..15. */
+#define COLOUR_BUTTON_FRAME      colours[13][9][2]  /* amber, like the popup's ornate border */
+#define COLOUR_ROW_HOVER         colours[7][5][2]
+#define COLOUR_ROW_BACKGROUND    colours[0][0][0]
+#define COLOUR_TEXT_DIM          colours[6][6][6]
+#define COLOUR_TEXT_WARNING      colours[15][15][0]  /* yellow: the font itself is orange */
+#define COLOUR_COUNTDOWN_EMPTY   colours[0][0][0]
+#define COLOUR_COUNTDOWN         colours[15][0][0]
+#define COLOUR_COUNTDOWN_FLASH   colours[15][15][0]
+#define COLOUR_IMP_GLOW_DIM      colours[13][9][2]  /* gold */
+#define COLOUR_IMP_GLOW_MID      colours[15][12][3]
+#define COLOUR_IMP_GLOW_BRIGHT   colours[15][15][9]
+#define COLOUR_VESSEL_GLOW_DIM    colours[7][0][0]  /* blood red */
+#define COLOUR_VESSEL_GLOW_MID    colours[11][0][0]
+#define COLOUR_VESSEL_GLOW_BRIGHT colours[15][2][1]
+
+/** The glow of a vessel pulses dim, mid, bright, mid. */
+#define GLOW_PULSE_STEPS 4
+#define GLOW_STEP_TURNS 3
+
+/** The countdown bar flashes during its last seconds. */
+#define COUNTDOWN_FLASH_SECONDS 2
+#define COUNTDOWN_FLASH_TURNS 4
 
 static char hint_text[SOUL_TRANSFER_HUD_LINE_LEN];
 static GameTurn hint_until_turn = 0;
@@ -131,6 +165,28 @@ static void creature_short_name(const struct Thing *thing, char *buf, size_t siz
     snprintf(buf, size, "%s L%d", get_string(crconf->namestr_idx), (int)cctrl->exp_level + 1);
 }
 
+/** One line of text in a box, with the current font. Any other flag than Lb_TEXT_ONE_COLOR ignores the colour. */
+static void draw_text_line(long x, long y, long w, int tx_units_per_px, unsigned long flags, TbPixel colour, const char *text)
+{
+    RendererSetDrawFlags(flags);
+    RendererSetDrawColour(colour);
+    LbTextSetWindow(x, y, w, LbTextLineHeight() * tx_units_per_px / 16);
+    LbTextDrawResized(0, 0, tx_units_per_px, text);
+    RendererSetDrawFlags(0);
+}
+
+/** "Cost 4230 gold (you have 3200)" */
+static void cost_text(const struct Thing *target, const char *owner, char *buf, size_t size)
+{
+    snprintf(buf, size, "Cost %d gold (%s %d)", (int)soul_transfer_cost(target), owner,
+        (int)get_players_num_dungeon(target->owner)->total_money_owned);
+}
+
+static TbBool local_user_is_typing(void)
+{
+    return flag_is_set(get_local_user_state()->init_flags, UsrIF_NewMPMessage);
+}
+
 static int seconds_left(GameTurn deadline)
 {
     GameTurn now = get_gameturn();
@@ -183,11 +239,10 @@ static void draw_status_box(char lines[][SOUL_TRANSFER_HUD_LINE_LEN], int count)
     long frame_w;
     long frame_h;
     if (get_placefiller_frame(&frame_x, &frame_y, &frame_w, &frame_h)) {
-        // the recessed area inside the frame's bevelled rim (sprite is 140x80; rim about 10 units wide)
-        box_x = frame_x + frame_w * 10 / 140;
-        box_w = frame_w * 120 / 140;
-        box_y = frame_y + frame_h * 10 / 80;
-        box_h = frame_h * 60 / 80;
+        box_x = frame_x + frame_w * PLACEFILLER_RIM / PLACEFILLER_WIDTH;
+        box_w = frame_w * (PLACEFILLER_WIDTH - 2 * PLACEFILLER_RIM) / PLACEFILLER_WIDTH;
+        box_y = frame_y + frame_h * PLACEFILLER_RIM / PLACEFILLER_HEIGHT;
+        box_h = frame_h * (PLACEFILLER_HEIGHT - 2 * PLACEFILLER_RIM) / PLACEFILLER_HEIGHT;
         if (text_w * tx_units_per_px / 16 > box_w) {
             tx_units_per_px = (int)(box_w * 16 / text_w);
         }
@@ -255,16 +310,19 @@ void draw_soul_transfer_hud(void)
         case SoulTr_Cooldown:
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Soul transfer");
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "in %d:%02d", seconds / 60, seconds % 60);
+            snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "[Y] see prices");
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Imps are free");
             break;
         case SoulTr_Ready:
             if (target != NULL) {
                 creature_short_name(target, name, sizeof(name));
                 snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Vessel: %s", name);
-                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Sacrifice worth %ld+", get_creature_thing_score(target));
+                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Cost %d gold", (int)soul_transfer_cost(target));
+                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Sacrifice another %s",
+                    get_string(creature_stats_get_from_thing(target)->namestr_idx));
             } else {
                 snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Soul transfer ready");
-                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Click a vessel");
+                snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "[Y] choose a vessel");
                 snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Imps are free");
             }
             break;
@@ -291,6 +349,8 @@ void draw_soul_transfer_hud(void)
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Vessel: %s", name);
             creature_short_name(sacrifice, name, sizeof(name));
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "Sacrifice: %s", name);
+            snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, soul_transfer_affordable(target) ? "Cost %d gold" : "Cost %d: too little gold!",
+                (int)soul_transfer_cost(target));
             snprintf(lines[count++], SOUL_TRANSFER_HUD_LINE_LEN, "[Y] yes  [N] no  %ds", seconds);
             break;
         case SoulTr_Cooldown:
@@ -361,8 +421,7 @@ static void draw_soul_transfer_answer_button(struct GuiButton *gbtn)
     const long y = gbtn->pos_y - t;
     const long w = gbtn->width + 2 * t;
     const long h = gbtn->height + 2 * t;
-    // Deep amber gold, closer to the popup's ornate border than a pure yellow.
-    const TbPixel gold = colours[13][9][2];
+    const TbPixel gold = COLOUR_BUTTON_FRAME;
     LbDrawBox(x, y, w, t, gold);
     LbDrawBox(x, y + h - t, w, t, gold);
     LbDrawBox(x, y, t, h, gold);
@@ -439,7 +498,7 @@ static void draw_soul_transfer_popup(struct GuiButton *gbtn)
     }
     LbTextSetFont(winfont);
     // the font height decides everything else; the widest block of text is about 12 characters per column
-    int tx_units_per_px = gbtn->height * 16 / (13 * LbTextLineHeight());
+    int tx_units_per_px = gbtn->height * 16 / (POPUP_TEXT_LINES * LbTextLineHeight());
     tx_units_per_px = max(4, tx_units_per_px);
     const long line_h = LbTextLineHeight() * tx_units_per_px / 16;
     const long x = gbtn->scr_pos_x;
@@ -451,27 +510,34 @@ static void draw_soul_transfer_popup(struct GuiButton *gbtn)
     LbTextSetWindow(x, y, w, line_h);
     LbTextDrawResized(0, 0, tx_units_per_px, "SOUL TRANSFER");
     RendererSetDrawFlags(0);
-    // the two creatures, with room left for the countdown below them
+    // the two creatures, with room left for the price and the countdown below them
     const long body_y = y + line_h * 3 / 2;
-    const long body_h = h - line_h * 3 / 2 - line_h * 2;
+    const long body_h = h - line_h * 3 / 2 - line_h * 9 / 2;
+    const long price_y = body_y + body_h + line_h / 2;
     draw_popup_creature(target, "Vessel", x, body_y, w / 2, body_h, tx_units_per_px);
     draw_popup_creature(sacrifice, "Sacrifice", x + w / 2, body_y, w - w / 2, body_h, tx_units_per_px);
-    // countdown bar: full at the request, empty when both creatures die
-    const GameTurnDelta total = max((GameTurnDelta)1, game.conf.rules[plyr_idx].magic.soul_transfer_decision_time);
+    // the price, and what happens without an answer
+    char text[SOUL_TRANSFER_HUD_LINE_LEN];
+    const TbBool affordable = soul_transfer_affordable(target);
+    const unsigned long price_flags = Lb_TEXT_HALIGN_CENTER | (affordable ? 0 : Lb_TEXT_ONE_COLOR);
+    cost_text(target, "you have", text, sizeof(text));
+    draw_text_line(x, price_y, w, tx_units_per_px, price_flags, COLOUR_TEXT_WARNING, text);
+    draw_text_line(x, price_y + line_h, w, tx_units_per_px, price_flags, COLOUR_TEXT_WARNING,
+        affordable ? "No answer: both die" : "Refuse, or the vessel dies!");
+    // countdown bar: full at the request, empty when time runs out
+    const GameTurnDelta total = max((GameTurnDelta)1, game.conf.rules[plyr_idx].archon.soul_transfer_decision_time);
     const GameTurn now = get_gameturn();
     const GameTurnDelta left = (st->phase_deadline > now) ? (GameTurnDelta)(st->phase_deadline - now) : 0;
     const long bar_x = x + w / 10;
     const long bar_w = w - w / 5;
     const long bar_h = max(4L, line_h / 2);
     const long bar_y = y + h - line_h - bar_h - line_h / 4;
-    LbDrawBox(bar_x, bar_y, bar_w, bar_h, colours[0][0][0]);
+    LbDrawBox(bar_x, bar_y, bar_w, bar_h, COLOUR_COUNTDOWN_EMPTY);
     const long fill_w = bar_w * left / total;
     if (fill_w > 0) {
-        // red, flashing in the last two seconds
-        const TbBool flash = (left < 2 * turns_per_second) && ((now / 4) % 2 == 0);
-        LbDrawBox(bar_x, bar_y, fill_w, bar_h, flash ? colours[15][15][0] : colours[15][0][0]);
+        const TbBool flash = (left < COUNTDOWN_FLASH_SECONDS * turns_per_second) && ((now / COUNTDOWN_FLASH_TURNS) % 2 == 0);
+        LbDrawBox(bar_x, bar_y, fill_w, bar_h, flash ? COLOUR_COUNTDOWN_FLASH : COLOUR_COUNTDOWN);
     }
-    char text[SOUL_TRANSFER_HUD_LINE_LEN];
     snprintf(text, sizeof(text), "[Y] approve   %ds   [N] refuse", seconds_left(st->phase_deadline));
     RendererSetDrawFlags(Lb_TEXT_HALIGN_CENTER);
     LbTextSetWindow(x, y + h - line_h, w, line_h);
@@ -481,19 +547,19 @@ static void draw_soul_transfer_popup(struct GuiButton *gbtn)
 }
 
 struct GuiButtonInit soul_transfer_buttons[] = {
-  { 0,  0, 0, 0, NULL,                      NULL, NULL, 0,  10,  10,  10,  10, 300, 200, draw_soul_transfer_popup, 0, GUIStr_Empty, 0, {0}, 0, NULL },
+  { 0,  0, 0, 0, NULL,                      NULL, NULL, 0,  10,  10,  10,  10, 300, 232, draw_soul_transfer_popup, 0, GUIStr_Empty, 0, {0}, 0, NULL },
   // The tick/cross sprites have empty space above the glyph: drawn from scr_pos, the visible glyph sits about
   // (+2,+34) lower. Armageddon's confirmation uses (+2,+34) and 46x32; ours is trimmed to (+2,+32) and 46x28 so
   // the hover frame hugs the glyph (32 tall ran past its bottom edge).
-  { 0,  0, 0, 1, soul_transfer_popup_refuse,  NULL, NULL, 0,  90, 218,  92, 250,  46,  28, draw_soul_transfer_answer_button, 46, GUIStr_Empty, 0, {0}, 0, NULL },
-  { 0,  0, 0, 1, soul_transfer_popup_approve, NULL, NULL, 0, 184, 218, 186, 250,  46,  28, draw_soul_transfer_answer_button, 48, GUIStr_Empty, 0, {0}, 0, NULL },
+  { 0,  0, 0, 1, soul_transfer_popup_refuse,  NULL, NULL, 0,  90, 250,  92, 282,  46,  28, draw_soul_transfer_answer_button, 46, GUIStr_Empty, 0, {0}, 0, NULL },
+  { 0,  0, 0, 1, soul_transfer_popup_approve, NULL, NULL, 0, 184, 250, 186, 282,  46,  28, draw_soul_transfer_answer_button, 48, GUIStr_Empty, 0, {0}, 0, NULL },
   {-1,  0, 0, 0, NULL,                      NULL, NULL, 0,   0,   0,   0,   0,   0,   0, NULL,                     0, 0,            0, {0}, 0, NULL },
 };
 
 // Monopoly like the Armageddon confirmation: while it's up only its buttons take clicks (other menus' buttons
 // could otherwise take them). Clicks on the dungeon itself still work.
 struct GuiMenu soul_transfer_menu =
- { GMnu_SOUL_TRANSFER, 0, 4, soul_transfer_buttons, POS_GAMECTR, POS_GAMECTR, 320, 260, gui_pretty_background, 0, NULL, NULL, 0, 1, 0,};
+ { GMnu_SOUL_TRANSFER, 0, 4, soul_transfer_buttons, POS_GAMECTR, POS_GAMECTR, 320, 292, gui_pretty_background, 0, NULL, NULL, 0, 1, 0,};
 
 /** Local input of the Keeper each frame: opens or closes the popup, sends a queued answer, handles Y/N.
  * @return True if a key was used. */
@@ -519,7 +585,7 @@ TbBool soul_transfer_keeper_inputs(void)
             pending_answer = -1;
         }
     }
-    if (!unanswered) {
+    if (!unanswered || local_user_is_typing()) {
         return false;
     }
     if (is_key_pressed(KC_Y, KMod_NONE)) {
@@ -533,6 +599,445 @@ TbBool soul_transfer_keeper_inputs(void)
         return true;
     }
     return false;
+}
+
+/******************************************************************************/
+// The Archon's chooser (GMnu_SOUL_TRANSFER_PICK): on the left the creatures it may enter, with their
+// prices; on the right the creatures that can be sacrificed for the selected one. The tick sends the
+// pair to the Keeper. Y opens and closes it. It can be opened during the cooldown to compare prices.
+// The selection is local; clicking a creature on the map still picks the vessel too.
+
+#define PICK_ROWS 7
+#define PICK_LIST_MAX 255
+
+enum PickColumnKind {
+    PickCol_Vessel = 0,
+    PickCol_Sacrifice,
+    PickCol_Count,
+};
+
+struct PickEntry {
+    ThingIndex idx;
+    GameTurn creation;
+    TbBool usable; /**< A vessel without any matching sacrifice is listed, but can't be selected. */
+};
+
+struct PickColumn {
+    struct PickEntry entries[PICK_LIST_MAX];
+    int count;
+    int scroll; /**< Index of the entry in the first row. */
+    ThingIndex selected_idx;
+    GameTurn selected_creation;
+};
+
+static struct PickColumn pick_columns[PickCol_Count];
+/** The synced vessel (picked on the map) the chooser has seen last, to notice a new one. */
+static ThingIndex pick_seen_target = 0;
+/** A chosen pair waiting for a free packet action slot. */
+static TbBool pick_request_pending = false;
+
+/** Rows and arrows hold their column in btype_value / 16, and their row (or arrow direction) in btype_value % 16. */
+#define PICK_BUTTON(column, item) ((column) * 16 + (item))
+
+static struct PickColumn *button_column(const struct GuiButton *gbtn)
+{
+    return &pick_columns[((gbtn->btype_value & LbBFeF_IntValueMask) / 16) % PickCol_Count];
+}
+
+static int button_item(const struct GuiButton *gbtn)
+{
+    return (gbtn->btype_value & LbBFeF_IntValueMask) % 16;
+}
+
+/** The creature selected in a column, or NULL if there's none or it's gone. */
+static const struct Thing *selected_creature(enum PickColumnKind column, PlayerNumber plyr_idx)
+{
+    return pair_creature(pick_columns[column].selected_idx, pick_columns[column].selected_creation, plyr_idx);
+}
+
+static void select_creature(enum PickColumnKind column, const struct Thing *thing)
+{
+    pick_columns[column].selected_idx = (thing != NULL) ? thing->index : 0;
+    pick_columns[column].selected_creation = (thing != NULL) ? thing->creation_turn : 0;
+}
+
+/** The most valuable vessels come first, but the cheapest sacrifices. Equal ones keep a steady order. */
+static TbBool listed_before(const struct Thing *thing, const struct Thing *other, enum PickColumnKind column)
+{
+    const GoldAmount cost = soul_transfer_cost(thing);
+    const GoldAmount other_cost = soul_transfer_cost(other);
+    const long value = get_creature_thing_score(thing);
+    const long other_value = get_creature_thing_score(other);
+    if (cost != other_cost) {
+        return (column == PickCol_Vessel) ? (cost > other_cost) : (cost < other_cost);
+    }
+    if (value != other_value) {
+        return (column == PickCol_Vessel) ? (value > other_value) : (value < other_value);
+    }
+    if (thing->model != other->model) {
+        return thing->model < other->model;
+    }
+    return thing->index < other->index;
+}
+
+static void insert_entry(struct PickColumn *col, const struct Thing *thing, enum PickColumnKind column)
+{
+    if (col->count >= PICK_LIST_MAX) {
+        return;
+    }
+    int pos = col->count;
+    while ((pos > 0) && listed_before(thing, thing_get(col->entries[pos - 1].idx), column)) {
+        col->entries[pos] = col->entries[pos - 1];
+        pos--;
+    }
+    col->entries[pos].idx = thing->index;
+    col->entries[pos].creation = thing->creation_turn;
+    col->entries[pos].usable = true;
+    col->count++;
+}
+
+static void clamp_scroll(struct PickColumn *col)
+{
+    col->scroll = max(0, min(col->scroll, col->count - PICK_ROWS));
+}
+
+/** Lists the team's creatures that can be vessels, and the sacrifices for the selected one. */
+static void update_pick_lists(PlayerNumber plyr_idx)
+{
+    static ThingIndex candidates[CREATURES_COUNT];
+    int candidates_count = 0;
+    struct PickColumn *vessels = &pick_columns[PickCol_Vessel];
+    struct PickColumn *sacrifices = &pick_columns[PickCol_Sacrifice];
+    vessels->count = 0;
+    sacrifices->count = 0;
+    unsigned long k = 0;
+    int i = get_players_num_dungeon(plyr_idx)->creatr_list_start;
+    while (i != 0)
+    {
+        const struct Thing *thing = thing_get(i);
+        const struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+        if (thing_is_invalid(thing) || creature_control_invalid(cctrl)) {
+            ERRORLOG("Jump to invalid creature detected");
+            break;
+        }
+        i = cctrl->players_next_creature_idx;
+        if (soul_transfer_can_be_sacrificed(thing, plyr_idx) && (candidates_count < CREATURES_COUNT)) {
+            candidates[candidates_count++] = thing->index;
+        }
+        if (soul_transfer_can_be_vessel(thing, plyr_idx)) {
+            insert_entry(vessels, thing, PickCol_Vessel);
+        }
+        k++;
+        if (k > CREATURES_COUNT) {
+            ERRORLOG("Infinite loop detected when sweeping creatures list");
+            break;
+        }
+    }
+    // a vessel or sacrifice that stopped being available is no longer selected
+    const struct Thing *target = selected_creature(PickCol_Vessel, plyr_idx);
+    if ((target != NULL) && !soul_transfer_can_be_vessel(target, plyr_idx)) {
+        target = NULL;
+    }
+    select_creature(PickCol_Vessel, target);
+    const struct Thing *sacrifice = selected_creature(PickCol_Sacrifice, plyr_idx);
+    if ((sacrifice != NULL) && ((target == NULL) || !soul_transfer_can_be_sacrificed(sacrifice, plyr_idx)
+     || !soul_transfer_sacrifice_matches(target, sacrifice))) {
+        sacrifice = NULL;
+    }
+    select_creature(PickCol_Sacrifice, sacrifice);
+    for (int n = 0; n < vessels->count; n++) {
+        struct PickEntry *entry = &vessels->entries[n];
+        entry->usable = false;
+        for (int c = 0; (c < candidates_count) && !entry->usable; c++) {
+            entry->usable = soul_transfer_sacrifice_matches(thing_get(entry->idx), thing_get(candidates[c]));
+        }
+    }
+    for (int c = 0; (target != NULL) && (c < candidates_count); c++) {
+        const struct Thing *thing = thing_get(candidates[c]);
+        if (soul_transfer_sacrifice_matches(target, thing)) {
+            insert_entry(sacrifices, thing, PickCol_Sacrifice);
+        }
+    }
+    clamp_scroll(vessels);
+    clamp_scroll(sacrifices);
+}
+
+static const struct PickEntry *button_entry(const struct GuiButton *gbtn)
+{
+    const struct PickColumn *col = button_column(gbtn);
+    const int n = col->scroll + button_item(gbtn);
+    return (n < col->count) ? &col->entries[n] : NULL;
+}
+
+static void pick_row_clicked(struct GuiButton *gbtn)
+{
+    PlayerNumber plyr_idx;
+    const struct SoulTransfer *st;
+    const struct PickEntry *entry = button_entry(gbtn);
+    if ((entry == NULL) || !entry->usable || (local_team_user(&plyr_idx, &st) == NULL)) {
+        return;
+    }
+    const struct Thing *thing = pair_creature(entry->idx, entry->creation, plyr_idx);
+    if (thing == NULL) {
+        return;
+    }
+    const enum PickColumnKind column = (button_column(gbtn) == &pick_columns[PickCol_Vessel]) ? PickCol_Vessel : PickCol_Sacrifice;
+    if ((column == PickCol_Vessel) && (selected_creature(PickCol_Vessel, plyr_idx) != thing)) {
+        select_creature(PickCol_Sacrifice, NULL);
+        pick_columns[PickCol_Sacrifice].scroll = 0;
+    }
+    select_creature(column, thing);
+}
+
+static void pick_row_maintain(struct GuiButton *gbtn)
+{
+    const struct PickEntry *entry = button_entry(gbtn);
+    set_flag_value(gbtn->flags, LbBtnF_Enabled, (entry != NULL) && entry->usable);
+}
+
+static void pick_arrow_clicked(struct GuiButton *gbtn)
+{
+    struct PickColumn *col = button_column(gbtn);
+    col->scroll += (button_item(gbtn) == 0) ? -1 : 1;
+    clamp_scroll(col);
+}
+
+static void pick_arrow_maintain(struct GuiButton *gbtn)
+{
+    const struct PickColumn *col = button_column(gbtn);
+    const TbBool can_scroll = (button_item(gbtn) == 0) ? (col->scroll > 0) : (col->scroll < col->count - PICK_ROWS);
+    set_flag_value(gbtn->flags, LbBtnF_Enabled, can_scroll);
+}
+
+static void pick_confirm_clicked(struct GuiButton *gbtn)
+{
+    pick_request_pending = true;
+}
+
+static void pick_cancel_clicked(struct GuiButton *gbtn)
+{
+    // the button closes the window by itself; it needs a callback for controller snapping
+}
+
+static void pick_confirm_maintain(struct GuiButton *gbtn)
+{
+    PlayerNumber plyr_idx;
+    const struct SoulTransfer *st;
+    const TbBool ready = (local_team_user(&plyr_idx, &st) != NULL) && (st->phase == SoulTr_Ready)
+        && (selected_creature(PickCol_Vessel, plyr_idx) != NULL) && (selected_creature(PickCol_Sacrifice, plyr_idx) != NULL);
+    set_flag_value(gbtn->flags, LbBtnF_Enabled, ready);
+}
+
+/** A row: portrait, name and level, then the price of a vessel or the health of a sacrifice. */
+static void draw_pick_row(struct GuiButton *gbtn)
+{
+    const struct PickColumn *col = button_column(gbtn);
+    const TbBool is_vessel = (col == &pick_columns[PickCol_Vessel]);
+    const long x = gbtn->scr_pos_x;
+    const long y = gbtn->scr_pos_y;
+    const long w = gbtn->width;
+    const long h = gbtn->height;
+    PlayerNumber plyr_idx;
+    const struct SoulTransfer *st;
+    const struct PickEntry *entry = button_entry(gbtn);
+    const struct Thing *thing = NULL;
+    if ((entry != NULL) && (local_team_user(&plyr_idx, &st) != NULL)) {
+        thing = pair_creature(entry->idx, entry->creation, plyr_idx);
+    }
+    if (thing == NULL) {
+        return;
+    }
+    const unsigned long flags_mem = RendererGetDrawFlags();
+    RendererSetDrawFlags(0);
+    const TbBool hover = entry->usable && ((gbtn->flags & LbBtnF_MouseOver) != 0);
+    if ((col->selected_idx == entry->idx) && (col->selected_creation == entry->creation)) {
+        const long t = max(1L, (long)(units_per_pixel_ui / 16));
+        LbDrawBox(x - t, y - t, w + 2 * t, h + 2 * t, COLOUR_BUTTON_FRAME);
+    }
+    LbDrawBox(x, y, w, h, hover ? COLOUR_ROW_HOVER : COLOUR_ROW_BACKGROUND);
+    long text_x = x + h / 4;
+    const long spr_idx = get_creature_model_graphics(thing->model, CGI_QuerySymbol);
+    const struct TbSprite *portrait = (spr_idx > 0) ? get_button_sprite_for_player(spr_idx, thing->owner) : NULL;
+    if ((portrait != NULL) && (portrait->SHeight > 0)) {
+        const int units = h * 16 / portrait->SHeight;
+        LbSpriteDrawResized(x, y, units, portrait);
+        text_x = x + portrait->SWidth * units / 16 + h / 4;
+    }
+    char name[64];
+    char detail[32];
+    creature_short_name(thing, name, sizeof(name));
+    if (!is_vessel) {
+        const struct CreatureControl *cctrl = creature_control_get_from_thing(thing);
+        const long health_pct = (cctrl->max_health > 0) ? (100 * (long)thing->health / cctrl->max_health) : 0;
+        snprintf(detail, sizeof(detail), "%ld%%", health_pct);
+    } else if (entry->usable) {
+        snprintf(detail, sizeof(detail), "%d", (int)soul_transfer_cost(thing));
+    } else {
+        snprintf(detail, sizeof(detail), "no pair");
+    }
+    // as large as the row allows, shrunk if the name and the detail don't fit next to each other
+    LbTextSetFont(winfont);
+    const long text_w = x + w - h / 4 - text_x;
+    const long needed_w = max(1L, (long)(LbTextStringWidth(name) + LbTextStringWidth("  ") + LbTextStringWidth(detail)));
+    int tx_units_per_px = h * 16 * 3 / (4 * LbTextLineHeight());
+    tx_units_per_px = max(4, min(tx_units_per_px, (int)(text_w * 16 / needed_w)));
+    const long text_y = y + (h - LbTextLineHeight() * tx_units_per_px / 16) / 2;
+    const unsigned long dim = entry->usable ? 0 : Lb_TEXT_ONE_COLOR;
+    draw_text_line(text_x, text_y, text_w, tx_units_per_px, Lb_TEXT_HALIGN_LEFT | dim, COLOUR_TEXT_DIM, name);
+    if (is_vessel && entry->usable && !soul_transfer_affordable(thing)) {
+        draw_text_line(text_x, text_y, text_w, tx_units_per_px, Lb_TEXT_HALIGN_RIGHT | Lb_TEXT_ONE_COLOR, COLOUR_TEXT_WARNING, detail);
+    } else {
+        draw_text_line(text_x, text_y, text_w, tx_units_per_px, Lb_TEXT_HALIGN_RIGHT | dim, COLOUR_TEXT_DIM, detail);
+    }
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
+    RendererSetDrawFlags(flags_mem);
+}
+
+/** Title and column headings. */
+static void draw_pick_header(struct GuiButton *gbtn)
+{
+    LbTextSetFont(winfont);
+    const int tx_units_per_px = max(4, gbtn->height * 16 / (2 * LbTextLineHeight()));
+    const long line_h = LbTextLineHeight() * tx_units_per_px / 16;
+    const long half_w = gbtn->width / 2;
+    draw_text_line(gbtn->scr_pos_x, gbtn->scr_pos_y, gbtn->width, tx_units_per_px, Lb_TEXT_HALIGN_CENTER, 0, "SOUL TRANSFER");
+    draw_text_line(gbtn->scr_pos_x, gbtn->scr_pos_y + line_h, half_w, tx_units_per_px, Lb_TEXT_HALIGN_CENTER, 0, "Vessel (gold)");
+    draw_text_line(gbtn->scr_pos_x + half_w, gbtn->scr_pos_y + line_h, half_w, tx_units_per_px, Lb_TEXT_HALIGN_CENTER, 0, "Sacrifice (health)");
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
+}
+
+/** The price of the selection, and what's still missing or at risk. */
+static void draw_pick_footer(struct GuiButton *gbtn)
+{
+    PlayerNumber plyr_idx;
+    const struct SoulTransfer *st;
+    if (local_team_user(&plyr_idx, &st) == NULL) {
+        return;
+    }
+    const struct Thing *target = selected_creature(PickCol_Vessel, plyr_idx);
+    char cost_line[SOUL_TRANSFER_HUD_LINE_LEN];
+    char hint_line[SOUL_TRANSFER_HUD_LINE_LEN];
+    TbBool affordable = true;
+    if (target == NULL) {
+        snprintf(cost_line, sizeof(cost_line), "Your Keeper has %d gold", (int)get_players_num_dungeon(plyr_idx)->total_money_owned);
+    } else {
+        affordable = soul_transfer_affordable(target);
+        cost_text(target, "Keeper has", cost_line, sizeof(cost_line));
+    }
+    if (st->phase == SoulTr_Cooldown) {
+        const int seconds = seconds_left(st->phase_deadline);
+        snprintf(hint_line, sizeof(hint_line), "Ready in %d:%02d", seconds / 60, seconds % 60);
+    } else if (target == NULL) {
+        snprintf(hint_line, sizeof(hint_line), "Choose a creature to enter");
+    } else if (!affordable) {
+        snprintf(hint_line, sizeof(hint_line), "Too little gold: unless refused, the vessel dies!");
+    } else if (selected_creature(PickCol_Sacrifice, plyr_idx) == NULL) {
+        snprintf(hint_line, sizeof(hint_line), "Choose another %s to sacrifice", get_string(creature_stats_get_from_thing(target)->namestr_idx));
+    } else {
+        snprintf(hint_line, sizeof(hint_line), "Ask the Keeper?");
+    }
+    LbTextSetFont(winfont);
+    const int tx_units_per_px = max(4, gbtn->height * 16 / (2 * LbTextLineHeight()));
+    const long line_h = LbTextLineHeight() * tx_units_per_px / 16;
+    const unsigned long flags = Lb_TEXT_HALIGN_CENTER | (affordable ? 0 : Lb_TEXT_ONE_COLOR);
+    draw_text_line(gbtn->scr_pos_x, gbtn->scr_pos_y, gbtn->width, tx_units_per_px, flags, COLOUR_TEXT_WARNING, cost_line);
+    draw_text_line(gbtn->scr_pos_x, gbtn->scr_pos_y + line_h, gbtn->width, tx_units_per_px, flags, COLOUR_TEXT_WARNING, hint_line);
+    LbTextSetWindow(0, 0, MyScreenWidth, MyScreenHeight);
+}
+
+#define PICK_ROW_INIT(column, row, x) \
+  { 0,  0, 0, 0, pick_row_clicked, NULL, NULL, PICK_BUTTON(column, row), x, 52 + 24 * (row), x, 52 + 24 * (row), 184, 22, \
+    draw_pick_row, 0, GUIStr_Empty, 0, {0}, 0, pick_row_maintain }
+#define PICK_COLUMN_INIT(column, x) \
+  PICK_ROW_INIT(column, 0, x), PICK_ROW_INIT(column, 1, x), PICK_ROW_INIT(column, 2, x), PICK_ROW_INIT(column, 3, x), \
+  PICK_ROW_INIT(column, 4, x), PICK_ROW_INIT(column, 5, x), PICK_ROW_INIT(column, 6, x), \
+  { 1,  0, 0, 0, pick_arrow_clicked, NULL, NULL, PICK_BUTTON(column, 0), (x) + 187, 52, (x) + 187, 52, 22, 24, \
+    gui_area_new_normal_button, 278, GUIStr_Empty, 0, {0}, 0, pick_arrow_maintain }, \
+  { 1,  0, 0, 0, pick_arrow_clicked, NULL, NULL, PICK_BUTTON(column, 1), (x) + 187, 194, (x) + 187, 194, 22, 24, \
+    gui_area_new_normal_button, 280, GUIStr_Empty, 0, {0}, 0, pick_arrow_maintain }
+
+// The areas must not overlap: which of two overlapping buttons gets the mouse depends on free button slots.
+struct GuiButtonInit soul_transfer_pick_buttons[] = {
+  { 0,  0, 0, 0, NULL,                 NULL, NULL, 0,  10,  12,  10,  12, 432,  36, draw_pick_header, 0, GUIStr_Empty, 0, {0}, 0, NULL },
+  PICK_COLUMN_INIT(PickCol_Vessel, 12),
+  PICK_COLUMN_INIT(PickCol_Sacrifice, 231),
+  { 0,  0, 0, 0, NULL,                 NULL, NULL, 0,  10, 224,  10, 224, 432,  36, draw_pick_footer, 0, GUIStr_Empty, 0, {0}, 0, NULL },
+  // same sprites and offsets as the Keeper's popup
+  { 0,  0, 0, 1, pick_cancel_clicked,  NULL, NULL, 0, 156, 236, 158, 268,  46,  28, draw_soul_transfer_answer_button, 46, GUIStr_Empty, 0, {0}, 0, NULL },
+  { 0,  0, 0, 1, pick_confirm_clicked, NULL, NULL, 0, 250, 236, 252, 268,  46,  28, draw_soul_transfer_answer_button, 48, GUIStr_Empty, 0, {0}, 0, pick_confirm_maintain },
+  {-1,  0, 0, 0, NULL,                 NULL, NULL, 0,   0,   0,   0,   0,   0,   0, NULL,             0, 0,            0, {0}, 0, NULL },
+};
+
+struct GuiMenu soul_transfer_pick_menu =
+ { GMnu_SOUL_TRANSFER_PICK, 0, 4, soul_transfer_pick_buttons, POS_GAMECTR, POS_GAMECTR, 452, 306, gui_pretty_background, 0, NULL, NULL, 0, 1, 0,};
+
+/** Sends a confirmed pair once the packet's action slot is free. */
+static void send_pending_request(PlayerNumber plyr_idx, const struct SoulTransfer *st)
+{
+    if (!pick_request_pending) {
+        return;
+    }
+    const struct Thing *target = selected_creature(PickCol_Vessel, plyr_idx);
+    const struct Thing *sacrifice = selected_creature(PickCol_Sacrifice, plyr_idx);
+    if ((st->phase != SoulTr_Ready) || (target == NULL) || (sacrifice == NULL)) {
+        pick_request_pending = false;
+        return;
+    }
+    struct PlayerInfo *player = get_my_player();
+    if (get_players_packet_action(player) == PckA_None) {
+        set_players_packet_action(player, PckA_SoulTransferRequest, target->index, sacrifice->index, 0, 0);
+        pick_request_pending = false;
+    }
+}
+
+/** Local input of the Archon each frame: opens or closes the chooser, keeps its lists current, sends its request.
+ * @return True if a key was used. */
+TbBool soul_transfer_archon_inputs(void)
+{
+    PlayerNumber plyr_idx;
+    const struct SoulTransfer *st;
+    const struct UserState *ustate = local_team_user(&plyr_idx, &st);
+    const TbBool may_pick = (ustate != NULL) && (ustate->role == UsrRole_Archon) && (ustate->view_type == PVT_DungeonTop)
+        && (ustate->controlled_thing_idx == 0) && (ustate->instance_num != PI_DirctCtrl)
+        && ((st->phase == SoulTr_Cooldown) || (st->phase == SoulTr_Ready));
+    if (!may_pick) {
+        pick_request_pending = false;
+        if (menu_is_active(GMnu_SOUL_TRANSFER_PICK)) {
+            turn_off_menu(GMnu_SOUL_TRANSFER_PICK);
+        }
+        return false;
+    }
+    send_pending_request(plyr_idx, st);
+    TbBool key_used = false;
+    if (!local_user_is_typing() && is_key_pressed(KC_Y, KMod_NONE)) {
+        clear_key_pressed(KC_Y);
+        key_used = true;
+        if (menu_is_active(GMnu_SOUL_TRANSFER_PICK)) {
+            turn_off_menu(GMnu_SOUL_TRANSFER_PICK);
+        } else if (!pick_request_pending) {
+            memset(pick_columns, 0, sizeof(pick_columns));
+            pick_seen_target = 0;
+            turn_on_menu(GMnu_SOUL_TRANSFER_PICK);
+        }
+    }
+    if (!menu_is_active(GMnu_SOUL_TRANSFER_PICK)) {
+        return key_used;
+    }
+    if (st->target_idx != pick_seen_target) {
+        // picked on the map, before or while the chooser is open
+        pick_seen_target = st->target_idx;
+        const struct Thing *target = pair_creature(st->target_idx, st->target_creation, plyr_idx);
+        if (target != NULL) {
+            select_creature(PickCol_Vessel, target);
+        }
+    }
+    if (wheel_scrolled_up || wheel_scrolled_down) {
+        const struct GuiMenu *gmnu = get_active_menu(menu_id_to_number(GMnu_SOUL_TRANSFER_PICK));
+        const TbBool left = GetMouseX() < gmnu->pos_x + gmnu->width / 2;
+        pick_columns[left ? PickCol_Vessel : PickCol_Sacrifice].scroll += wheel_scrolled_up ? -1 : 1;
+    }
+    update_pick_lists(plyr_idx);
+    return key_used;
 }
 
 /** The icon for the thought cloud of a creature in the local team's soul transfer, or NULL.
@@ -565,15 +1070,18 @@ const struct TbSprite *soul_transfer_marker_sprite(const struct Thing *thing)
  */
 TbBool soul_vessel_glow(const struct Thing *thing, TbPixel *colour)
 {
-    const int step = (get_gameturn() / 3) % 4;
-    const int pulse = (step == 3) ? 1 : step; // 0 1 2 1
+    const TbPixel imp_pulse[GLOW_PULSE_STEPS] = {
+        COLOUR_IMP_GLOW_DIM, COLOUR_IMP_GLOW_MID, COLOUR_IMP_GLOW_BRIGHT, COLOUR_IMP_GLOW_MID};
+    const TbPixel vessel_pulse[GLOW_PULSE_STEPS] = {
+        COLOUR_VESSEL_GLOW_DIM, COLOUR_VESSEL_GLOW_MID, COLOUR_VESSEL_GLOW_BRIGHT, COLOUR_VESSEL_GLOW_MID};
+    const int step = (get_gameturn() / GLOW_STEP_TURNS) % GLOW_PULSE_STEPS;
     switch (get_soul_vessel_kind(thing))
     {
     case SoulVsl_Imp:
-        *colour = (pulse == 0) ? colours[13][9][2] : (pulse == 1) ? colours[15][12][3] : colours[15][15][9];
+        *colour = imp_pulse[step];
         return true;
     case SoulVsl_Transfer:
-        *colour = (pulse == 0) ? colours[7][0][0] : (pulse == 1) ? colours[11][0][0] : colours[15][2][1];
+        *colour = vessel_pulse[step];
         return true;
     default:
         return false;

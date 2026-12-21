@@ -221,6 +221,7 @@ struct GuiMenu *menu_list[] = {
     &trap_menu2,
     &frontend_skirmish_lobby_menu,
     &soul_transfer_menu,//50
+    &soul_transfer_pick_menu,
     NULL,
 };
 
@@ -2100,6 +2101,7 @@ short is_toggleable_menu(short mnu_idx)
   case GMnu_FEERROR_BOX:
   case GMnu_SKIRMISH_LOBBY:
   case GMnu_SOUL_TRANSFER:
+  case GMnu_SOUL_TRANSFER_PICK:
       return false;
   default:
       return true;

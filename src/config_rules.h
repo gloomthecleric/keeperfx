@@ -141,12 +141,6 @@ struct MagicRulesConfig {
     TbBool armageddon_teleport_neutrals;
     short weight_calculate_push;
     TbBool allow_instant_charge_up;
-    GameTurnDelta soul_transfer_cooldown;      /**< Archon: turns after a possession ends before the next soul transfer. */
-    GameTurnDelta soul_transfer_decision_time; /**< Keeper: turns to answer a soul transfer request before both creatures die. */
-    int32_t soul_transfer_vessel_size;  /**< Size of a creature an Archon is inside, in percent. */
-    int32_t soul_transfer_imp_speed;    /**< Speed of a digger an Archon possesses, in percent. */
-    int32_t soul_transfer_imp_strength; /**< Melee strength of such a digger, in percent. */
-    GameTurnDelta soul_transfer_harvest; /**< Turns such a digger takes off the cooldown per defeated enemy. */
 };
 
 struct RoomRulesConfig {
@@ -190,6 +184,19 @@ struct HealthRulesConfig {
     unsigned short turns_per_torture_health_loss;
 };
 
+/** Rules of Archons and their soul transfers (Gloomlight mode). */
+struct ArchonRulesConfig {
+    GameTurnDelta soul_transfer_cooldown;      /**< Archon: turns after a possession ends before the next soul transfer. */
+    GameTurnDelta soul_transfer_decision_time; /**< Keeper: turns to answer a soul transfer request before both creatures die. */
+    int32_t soul_transfer_vessel_size;  /**< Size of a creature an Archon is inside, in percent. */
+    int32_t soul_transfer_imp_speed;    /**< Speed of a digger an Archon possesses, in percent. */
+    int32_t soul_transfer_imp_strength; /**< Melee strength of such a digger, in percent. */
+    GameTurnDelta soul_transfer_harvest; /**< Turns such a digger takes off the cooldown per defeated enemy. */
+    int32_t soul_transfer_gold_per_worth;  /**< Keeper: gold paid per point of the vessel's creature score. */
+    int32_t soul_transfer_gold_per_level;  /**< Added to that price for each level above the first, in percent. */
+    int32_t soul_transfer_sacrifice_worth; /**< Least worth of the sacrifice, in percent of the vessel's. */
+};
+
 struct SacrificesRulesConfig {
     struct SacrificeRecipe sacrifice_recipes[MAX_SACRIFICE_RECIPES];
     /** The creature model used for determining amount of sacrifices which decrease digger cost. */
@@ -203,6 +210,7 @@ struct RulesConfig {
     struct RoomRulesConfig rooms;
     struct WorkersRulesConfig workers;
     struct HealthRulesConfig health;
+    struct ArchonRulesConfig archon;
     struct SacrificesRulesConfig sacrifices;
 };
 /******************************************************************************/
@@ -219,7 +227,7 @@ int sac_compare_fn(const void* ptr_a, const void* ptr_b);
 extern const struct NamedCommand rules_sacrifices_commands[];
 extern const struct NamedCommand sacrifice_unique_desc[];
 
-extern const struct NamedField* ruleblocks[8];
+extern const struct NamedField* ruleblocks[9];
 
 extern const struct NamedFieldSet rules_named_fields_set;
 

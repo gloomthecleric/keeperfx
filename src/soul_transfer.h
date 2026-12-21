@@ -6,9 +6,10 @@
  * @par Purpose:
  *     Gloomlight mode: soul transfer, how an Archon possesses a creature of its team.
  * @par Comment:
- *     The Archon picks a creature to inhabit and a sacrifice worth at least as much.
- *     The Keeper has a few seconds to approve or refuse; if it doesn't answer,
- *     both creatures die. After a possession ends there is a cooldown.
+ *     The Archon picks a creature to inhabit and another of the same type to sacrifice.
+ *     The Keeper has a few seconds to approve, which costs gold, or refuse; if it doesn't
+ *     answer, both creatures die. If it can't pay, only the creature to inhabit dies.
+ *     After a possession ends there is a cooldown.
  */
 /******************************************************************************/
 #ifndef DK_SOUL_TRANSFER_H
@@ -59,8 +60,14 @@ struct SoulTransfer *get_team_soul_transfer(PlayerNumber plyr_idx);
 void process_soul_transfer(PlayerNumber plyr_idx);
 TbBool soul_transfer_take_archon_pick(NetUserId user, const struct Packet *pckt);
 void soul_transfer_archon_pick(NetUserId user, struct Thing *thing);
+void soul_transfer_archon_request(NetUserId user, struct Thing *target, struct Thing *sacrifice);
 void soul_transfer_keeper_answer(NetUserId user, TbBool approve);
 TbBool soul_transfer_awaits_local_keeper(void);
+TbBool soul_transfer_can_be_vessel(const struct Thing *thing, PlayerNumber plyr_idx);
+TbBool soul_transfer_can_be_sacrificed(const struct Thing *thing, PlayerNumber plyr_idx);
+TbBool soul_transfer_sacrifice_matches(const struct Thing *target, const struct Thing *sacrifice);
+GoldAmount soul_transfer_cost(const struct Thing *target);
+TbBool soul_transfer_affordable(const struct Thing *target);
 void soul_transfer_harvest(const struct Thing *killer, const struct Thing *victim);
 enum SoulVesselKind get_soul_vessel_kind(const struct Thing *thing);
 long soul_vessel_modify_size(const struct Thing *thing, long size);

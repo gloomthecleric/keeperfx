@@ -155,12 +155,6 @@ static const struct NamedField rules_magic_named_fields[] = {
   {"FRIENDLYFIGHTAREADAMAGEPERCENT", 0, field_t(struct RulesConfig, magic.friendly_fight_area_damage_percent),   0, INT32_MIN, INT32_MAX,NULL,value_default, assign_default},
   {"WEIGHTCALCULATEPUSH",            0, field_t(struct RulesConfig, magic.weight_calculate_push),   0,        0, SHRT_MAX,NULL,value_default, assign_default},
   {"ALLOWINSTANTCHARGEUP",           0, field_t(struct RulesConfig, magic.allow_instant_charge_up),   0,        0,        1,NULL,value_default, assign_default},
-  {"SOULTRANSFERCOOLDOWN",           0, field_t(struct RulesConfig, magic.soul_transfer_cooldown),     1200,     0, INT32_MAX,NULL,value_default, assign_default},
-  {"SOULTRANSFERDECISIONTIME",       0, field_t(struct RulesConfig, magic.soul_transfer_decision_time), 140,     1, INT32_MAX,NULL,value_default, assign_default},
-  {"SOULTRANSFERVESSELSIZE",         0, field_t(struct RulesConfig, magic.soul_transfer_vessel_size),  200,     1,      1000,NULL,value_default, assign_default},
-  {"SOULTRANSFERIMPSPEED",           0, field_t(struct RulesConfig, magic.soul_transfer_imp_speed),    150,     1,      1000,NULL,value_default, assign_default},
-  {"SOULTRANSFERIMPSTRENGTH",        0, field_t(struct RulesConfig, magic.soul_transfer_imp_strength), 200,     1,      1000,NULL,value_default, assign_default},
-  {"SOULTRANSFERHARVEST",            0, field_t(struct RulesConfig, magic.soul_transfer_harvest),      200,     0, INT32_MAX,NULL,value_default, assign_default},
   {NULL},
 };
 
@@ -212,6 +206,20 @@ static const struct NamedField rules_health_named_fields[] = {
   {NULL},
 };
 
+static const struct NamedField rules_archon_named_fields[] = {
+    //name                           //param  //field  //default  //min  //max  //namedCommand //valueFunc
+  {"SOULTRANSFERCOOLDOWN",           0, field_t(struct RulesConfig, archon.soul_transfer_cooldown),     1200,     0, INT32_MAX,NULL,value_default, assign_default},
+  {"SOULTRANSFERDECISIONTIME",       0, field_t(struct RulesConfig, archon.soul_transfer_decision_time), 140,     1, INT32_MAX,NULL,value_default, assign_default},
+  {"SOULTRANSFERVESSELSIZE",         0, field_t(struct RulesConfig, archon.soul_transfer_vessel_size),  200,     1,      1000,NULL,value_default, assign_default},
+  {"SOULTRANSFERIMPSPEED",           0, field_t(struct RulesConfig, archon.soul_transfer_imp_speed),    150,     1,      1000,NULL,value_default, assign_default},
+  {"SOULTRANSFERIMPSTRENGTH",        0, field_t(struct RulesConfig, archon.soul_transfer_imp_strength), 200,     1,      1000,NULL,value_default, assign_default},
+  {"SOULTRANSFERHARVEST",            0, field_t(struct RulesConfig, archon.soul_transfer_harvest),      200,     0, INT32_MAX,NULL,value_default, assign_default},
+  {"SOULTRANSFERGOLDPERWORTH",       0, field_t(struct RulesConfig, archon.soul_transfer_gold_per_worth), 50,    0,    100000,NULL,value_default, assign_default},
+  {"SOULTRANSFERGOLDPERLEVEL",       0, field_t(struct RulesConfig, archon.soul_transfer_gold_per_level), 15,    0,     10000,NULL,value_default, assign_default},
+  {"SOULTRANSFERSACRIFICEWORTH",     0, field_t(struct RulesConfig, archon.soul_transfer_sacrifice_worth), 0,    0,       100,NULL,value_default, assign_default},
+  {NULL},
+};
+
 // Fields here are not inside game.conf.rules, so assign_default cannot be used.
 static const struct NamedField rules_script_only_named_fields[] = {
   //name            //field                   //min //max
@@ -224,7 +232,7 @@ static void* get_rules_base(void) { return game.conf.rules; }
 
 
 const struct NamedField* ruleblocks[] = {rules_game_named_fields,rules_rooms_named_fields,rules_magic_named_fields,
-rules_creatures_named_fields,rules_computer_named_fields,rules_workers_named_fields,rules_health_named_fields,rules_script_only_named_fields};
+rules_creatures_named_fields,rules_computer_named_fields,rules_workers_named_fields,rules_health_named_fields,rules_script_only_named_fields,rules_archon_named_fields};
 
 //rules don't need all the fields as it's always only 1 entry in the cfg
 const struct NamedFieldSet rules_named_fields_set = {
@@ -742,6 +750,7 @@ static TbBool load_rules_config_file(const char *fname, unsigned short flags)
           parse_named_field_block(buf, len, fname, flags,"computer", rules_computer_named_fields,  &rules_named_fields_set, i);
           parse_named_field_block(buf, len, fname, flags,"workers",  rules_workers_named_fields,   &rules_named_fields_set, i);
           parse_named_field_block(buf, len, fname, flags,"health",   rules_health_named_fields,    &rules_named_fields_set, i);
+          parse_named_field_block(buf, len, fname, flags,"archon",   rules_archon_named_fields,    &rules_named_fields_set, i);
         }
 
 

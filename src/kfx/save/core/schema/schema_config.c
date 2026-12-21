@@ -552,12 +552,6 @@ SAVE_STRUCT(MagicRulesConfig, struct MagicRulesConfig,
     SAVE_FIELD(struct MagicRulesConfig, armageddon_teleport_neutrals, SV_BOOL8),
     SAVE_FIELD(struct MagicRulesConfig, weight_calculate_push, SV_I16),
     SAVE_FIELD(struct MagicRulesConfig, allow_instant_charge_up, SV_BOOL8),
-    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_cooldown, SV_I32),
-    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_decision_time, SV_I32),
-    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_vessel_size, SV_I32),
-    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_imp_speed, SV_I32),
-    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_imp_strength, SV_I32),
-    SAVE_FIELD(struct MagicRulesConfig, soul_transfer_harvest, SV_I32),
 );
 
 SAVE_STRUCT(ManufactureData, struct ManufactureData,
@@ -721,6 +715,18 @@ SAVE_STRUCT(RoomRulesConfig, struct RoomRulesConfig,
     SAVE_FIELD(struct RoomRulesConfig, research_efficiency, SV_U16),
 );
 
+SAVE_STRUCT(ArchonRulesConfig, struct ArchonRulesConfig,
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_cooldown, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_decision_time, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_vessel_size, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_imp_speed, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_imp_strength, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_harvest, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_gold_per_worth, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_gold_per_level, SV_I32),
+    SAVE_FIELD(struct ArchonRulesConfig, soul_transfer_sacrifice_worth, SV_I32),
+);
+
 SAVE_STRUCT(RulesConfig, struct RulesConfig,
     SAVE_SUB(struct RulesConfig, gameplay, GameRulesConfig),
     SAVE_SUB(struct RulesConfig, computer, ComputerRulesConfig),
@@ -729,6 +735,7 @@ SAVE_STRUCT(RulesConfig, struct RulesConfig,
     SAVE_SUB(struct RulesConfig, rooms, RoomRulesConfig),
     SAVE_SUB(struct RulesConfig, workers, WorkersRulesConfig),
     SAVE_SUB(struct RulesConfig, health, HealthRulesConfig),
+    SAVE_SUB(struct RulesConfig, archon, ArchonRulesConfig),
     SAVE_SUB(struct RulesConfig, sacrifices, SacrificesRulesConfig),
 );
 

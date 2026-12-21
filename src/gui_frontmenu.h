@@ -77,6 +77,7 @@ enum GUI_Menus {
   GMnu_TRAP2              = 48,
   GMnu_SKIRMISH_LOBBY     = 49,
   GMnu_SOUL_TRANSFER      = 50, /**< Gloomlight: the Keeper's soul transfer comparison popup */
+  GMnu_SOUL_TRANSFER_PICK = 51, /**< Gloomlight: the Archon's vessel and sacrifice chooser */
 };
 
 #define MENU_INVALID_ID -1

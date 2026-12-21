@@ -11,6 +11,7 @@ extern "C" {
 #endif
 
 SAVE_DECLARE(ActionPoint);
+SAVE_DECLARE(ArchonRulesConfig);
 SAVE_DECLARE(Ariadne);
 SAVE_DECLARE(Bookmark);
 SAVE_DECLARE(BoxInfo);

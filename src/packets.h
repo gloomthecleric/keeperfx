@@ -49,7 +49,7 @@ enum TbPacketAction {
         PckA_UserUpdate,
         PckA_Frame,
         PckA_Resync,
-        PckA_UnusedSlot010,//10
+        PckA_SoulTransferRequest, // An Archon's chosen pair; par1: vessel, par2: sacrifice //10
         PckA_UnusedSlot011,
         PckA_UnusedSlot012,
         PckA_PlyrMsgBegin,

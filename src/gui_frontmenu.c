@@ -292,6 +292,11 @@ short turn_off_all_window_menus(void)
     result = true;
     turn_off_menu(GMnu_ARMAGEDDON);
   }
+  if (menu_is_active(GMnu_SOUL_TRANSFER_PICK))
+  {
+    result = true;
+    turn_off_menu(GMnu_SOUL_TRANSFER_PICK);
+  }
   if (menu_is_active(GMnu_AUTOPILOT))
   {
     result = true;

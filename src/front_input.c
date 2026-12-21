@@ -654,7 +654,7 @@ static void get_snap_camera_inputs(const struct Camera *cam, struct Packet *pckt
 static TbBool wheel_reserved_by_menu(void)
 {
     return menu_is_active(GMnu_RESURRECT_CREATURE) || menu_is_active(GMnu_TRANSFER_CREATURE)
-        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE);
+        || menu_is_active(GMnu_LOAD) || menu_is_active(GMnu_SAVE) || menu_is_active(GMnu_SOUL_TRANSFER_PICK);
 }
 
 static TbBool cursor_entered_panning_edge(void)
@@ -1473,10 +1473,10 @@ static long get_dungeon_small_map_inputs(struct Packet *pckt)
     return get_small_map_inputs(x, y, zoom, pckt);
 }
 
-/** Gloomlight: the Keeper's soul transfer popup and its Y/N hotkeys (soul_transfer_gui.c). */
-static TbBool get_soul_transfer_keeper_inputs(void)
+/** Gloomlight: the Keeper's soul transfer popup, the Archon's chooser, and their hotkeys (soul_transfer_gui.c). */
+static TbBool get_soul_transfer_inputs(void)
 {
-    return soul_transfer_keeper_inputs();
+    return soul_transfer_keeper_inputs() || soul_transfer_archon_inputs();
 }
 
 static TbBool get_dungeon_control_action_inputs(void)
@@ -3104,7 +3104,7 @@ static short get_inputs(void)
       return false;
     get_screen_capture_inputs();
     // any view: a Keeper may be possessing a creature when its Archon asks
-    if (get_soul_transfer_keeper_inputs())
+    if (get_soul_transfer_inputs())
       return true;
     unsigned char view_type = get_local_view_type();
     SYNCDBG(7,"Getting inputs for view %d",(int)view_type);

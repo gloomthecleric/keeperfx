@@ -6,11 +6,14 @@
  * @par Purpose:
  *     Runs the per-team cycle
  *       Cooldown -> Ready -> (Archon picks target + sacrifice) -> AwaitKeeper -> Possessing -> Cooldown.
- *     - The sacrifice must be worth at least as much as the target (creature score).
+ *     - The sacrifice must be another creature of the same type as the target
+ *       (and worth at least soul_transfer_sacrifice_worth percent of it).
+ *     - The Keeper pays gold for the target, more the more it's worth (soul_transfer_cost()).
  *     - The Keeper approves or refuses within soul_transfer_decision_time game turns.
- *       Approve: the Archon enters the target and the sacrifice dies.
+ *       Approve: the gold is paid, the Archon enters the target and the sacrifice dies.
  *       Refuse: the request is dropped and the Archon may pick again.
  *       No answer: both creatures die and the cooldown starts.
+ *       Without enough gold, approving or not answering kills the target only, and the cooldown starts.
  *     - If either creature becomes unavailable while waiting (dies, leaves, is picked up...),
  *       the request is cancelled and nobody dies.
  *     - The cooldown (soul_transfer_cooldown game turns) starts when a possession ends.
@@ -21,7 +24,8 @@
  *     stronger in melee. Both last until the Archon leaves it.
  * @par Comment:
  *     Everything here runs on the synced game path: the Archon's picks arrive as its possess
- *     clicks, the Keeper's answer as PckA_SoulTransferAnswer.
+ *     clicks or, from its chooser window, as PckA_SoulTransferRequest; the Keeper's answer as
+ *     PckA_SoulTransferAnswer.
  *     Team messages are synced game messages, so their text must not depend on the client
  *     (no translated names). Personal hints and effects are local, see soul_transfer_gui.c.
  */
@@ -42,10 +46,12 @@
 #include "packets.h"
 #include "player_data.h"
 #include "player_instances.h"
+#include "player_utils.h"
 #include "power_hand.h"
 #include "soul_transfer_gui.h"
 #include "thing_creature.h"
 #include "thing_data.h"
+#include "thing_effects.h"
 #include "thing_stats.h"
 #include "user_roles.h"
 #include "post_inc.h"
@@ -86,6 +92,47 @@ static struct Thing *available_creature(ThingIndex idx, GameTurn creation, Playe
     return thing;
 }
 
+/** Whether this creature can be the target of a soul transfer right now. Diggers can't: they're possessed for free. */
+TbBool soul_transfer_can_be_vessel(const struct Thing *thing, PlayerNumber plyr_idx)
+{
+    return !thing_is_invalid(available_creature(thing->index, thing->creation_turn, plyr_idx))
+        && !thing_is_creature_special_digger(thing)
+        && !flag_is_set(get_creature_model_flags(thing), CMF_CannotPossess);
+}
+
+/** Whether this creature is available to be sacrificed right now, for some target. */
+TbBool soul_transfer_can_be_sacrificed(const struct Thing *thing, PlayerNumber plyr_idx)
+{
+    return !thing_is_invalid(available_creature(thing->index, thing->creation_turn, plyr_idx))
+        && !thing_is_creature_special_digger(thing);
+}
+
+/** Whether a creature is the right sacrifice for this target: another one of its type, worth enough. */
+TbBool soul_transfer_sacrifice_matches(const struct Thing *target, const struct Thing *sacrifice)
+{
+    if ((sacrifice->index == target->index) || (sacrifice->model != target->model)) {
+        return false;
+    }
+    const long min_percent = game.conf.rules[target->owner].archon.soul_transfer_sacrifice_worth;
+    return get_creature_thing_score(sacrifice) * 100 >= get_creature_thing_score(target) * min_percent;
+}
+
+/** Gold the Keeper pays to have the Archon enter this creature. */
+GoldAmount soul_transfer_cost(const struct Thing *target)
+{
+    const struct ArchonRulesConfig *rules = &game.conf.rules[target->owner].archon;
+    const struct CreatureControl *cctrl = creature_control_get_from_thing(target);
+    const int64_t base = (int64_t)get_creature_thing_score(target) * rules->soul_transfer_gold_per_worth;
+    const int64_t cost = base * (100 + (int64_t)rules->soul_transfer_gold_per_level * cctrl->exp_level) / 100;
+    return (GoldAmount)min(cost, (int64_t)INT32_MAX);
+}
+
+TbBool soul_transfer_affordable(const struct Thing *target)
+{
+    const struct Dungeon *dungeon = get_players_num_dungeon(target->owner);
+    return !dungeon_invalid(dungeon) && (dungeon->total_money_owned >= soul_transfer_cost(target));
+}
+
 static void clear_pair(struct SoulTransfer *st)
 {
     st->target_idx = 0;
@@ -104,7 +151,7 @@ static void enter_ready(struct SoulTransfer *st)
 static void enter_cooldown(PlayerNumber plyr_idx, struct SoulTransfer *st)
 {
     st->phase = SoulTr_Cooldown;
-    st->phase_deadline = get_gameturn() + game.conf.rules[plyr_idx].magic.soul_transfer_cooldown;
+    st->phase_deadline = get_gameturn() + game.conf.rules[plyr_idx].archon.soul_transfer_cooldown;
     clear_pair(st);
 }
 
@@ -140,7 +187,7 @@ long soul_vessel_modify_size(const struct Thing *thing, long size)
     if (get_soul_vessel_kind(thing) == SoulVsl_None) {
         return size;
     }
-    return size * game.conf.rules[thing->owner].magic.soul_transfer_vessel_size / 100;
+    return size * game.conf.rules[thing->owner].archon.soul_transfer_vessel_size / 100;
 }
 
 long soul_vessel_modify_speed(const struct Thing *thing, long speed)
@@ -148,7 +195,7 @@ long soul_vessel_modify_speed(const struct Thing *thing, long speed)
     if (get_soul_vessel_kind(thing) != SoulVsl_Imp) {
         return speed;
     }
-    return speed * game.conf.rules[thing->owner].magic.soul_transfer_imp_speed / 100;
+    return speed * game.conf.rules[thing->owner].archon.soul_transfer_imp_speed / 100;
 }
 
 long soul_vessel_modify_strength(const struct Thing *thing, long strength)
@@ -156,7 +203,7 @@ long soul_vessel_modify_strength(const struct Thing *thing, long strength)
     if (get_soul_vessel_kind(thing) != SoulVsl_Imp) {
         return strength;
     }
-    return strength * game.conf.rules[thing->owner].magic.soul_transfer_imp_strength / 100;
+    return strength * game.conf.rules[thing->owner].archon.soul_transfer_imp_strength / 100;
 }
 
 /** Size and speed are stored on the creature, so they're recomputed when it becomes or stops being a vessel. */
@@ -226,7 +273,7 @@ void soul_transfer_harvest(const struct Thing *killer, const struct Thing *victi
         return;
     }
     const GameTurnDelta before = st->phase_deadline - now;
-    const GameTurnDelta after = max(0, before - game.conf.rules[killer->owner].magic.soul_transfer_harvest);
+    const GameTurnDelta after = max(0, before - game.conf.rules[killer->owner].archon.soul_transfer_harvest);
     st->phase_deadline = now + after;
     // Local feedback only. The alarm normally rings on one exact turn, which this may have skipped.
     const NetUserId archon = seat_user_with_role(killer->owner, UsrRole_Archon);
@@ -235,6 +282,16 @@ void soul_transfer_harvest(const struct Thing *killer, const struct Thing *victi
         soul_transfer_cooldown_alarm(archon);
     }
     soul_transfer_hint(archon, "Soul harvested!");
+}
+
+/** The Keeper approved or let the time run out without the gold to pay: only the target dies. */
+static void forfeit_vessel(PlayerNumber plyr_idx, struct SoulTransfer *st, struct Thing *target)
+{
+    SYNCLOG("Soul transfer of player %d can't be paid (%d gold); thing %d dies",
+        (int)plyr_idx, (int)soul_transfer_cost(target), (int)target->index);
+    kill_creature(target, INVALID_THING, -1, CrDed_NoUnconscious | CrDed_NoRebirth);
+    enter_cooldown(plyr_idx, st);
+    team_message(plyr_idx, "Not enough gold for the soul transfer. The vessel perished.");
 }
 
 /** Runs one game turn of the soul transfer cycle of a team. Teams without an Archon are left alone. */
@@ -277,6 +334,10 @@ void process_soul_transfer(PlayerNumber plyr_idx)
             break;
         }
         if (get_gameturn() >= st->phase_deadline) {
+            if (!soul_transfer_affordable(target)) {
+                forfeit_vessel(plyr_idx, st, target);
+                break;
+            }
             SYNCLOG("Soul transfer of player %d timed out; both creatures die", (int)plyr_idx);
             kill_creature(target, INVALID_THING, -1, CrDed_NoUnconscious | CrDed_NoRebirth);
             kill_creature(sacrifice, INVALID_THING, -1, CrDed_NoUnconscious | CrDed_NoRebirth);
@@ -299,7 +360,7 @@ void process_soul_transfer(PlayerNumber plyr_idx)
     }
 }
 
-/** An Archon's possess click is a soul transfer pick instead.
+/** An Archon's possess click is a soul transfer pick instead, and its chooser window sends a whole pair.
  * @return True if the packet was taken as a pick, so the caller drops its action.
  */
 TbBool soul_transfer_take_archon_pick(NetUserId user, const struct Packet *pckt)
@@ -307,11 +368,61 @@ TbBool soul_transfer_take_archon_pick(NetUserId user, const struct Packet *pckt)
     if (!user_has_archon_role(user)) {
         return false;
     }
+    if (pckt->action == PckA_SoulTransferRequest) {
+        soul_transfer_archon_request(user, thing_get(pckt->actn_par1), thing_get(pckt->actn_par2));
+        return true;
+    }
     if ((pckt->action != PckA_UsePwrOnThing) || (pckt->actn_par1 != PwrK_POSSESS)) {
         return false;
     }
     soul_transfer_archon_pick(user, thing_get(pckt->actn_par2));
     return true;
+}
+
+/** Sends a checked pair to the Keeper. */
+static void start_request(PlayerNumber plyr_idx, struct SoulTransfer *st, const struct Thing *target, const struct Thing *sacrifice)
+{
+    st->target_idx = target->index;
+    st->target_creation = target->creation_turn;
+    st->sacrifice_idx = sacrifice->index;
+    st->sacrifice_creation = sacrifice->creation_turn;
+    st->phase = SoulTr_AwaitKeeper;
+    st->phase_deadline = get_gameturn() + game.conf.rules[plyr_idx].archon.soul_transfer_decision_time;
+    SYNCLOG("Soul transfer of player %d requested: thing %d for sacrifice %d and %d gold",
+        (int)plyr_idx, (int)st->target_idx, (int)st->sacrifice_idx, (int)soul_transfer_cost(target));
+    team_message(plyr_idx, "The Archon requests a soul transfer.");
+}
+
+/** The Archon chose a vessel and a sacrifice in its chooser window. */
+void soul_transfer_archon_request(NetUserId user, struct Thing *target, struct Thing *sacrifice)
+{
+    if (!user_has_archon_role(user)) {
+        return;
+    }
+    const struct UserState *ustate = get_user_state(user);
+    const PlayerNumber plyr_idx = ustate->player_id;
+    struct SoulTransfer *st = get_team_soul_transfer(plyr_idx);
+    if ((st == NULL) || (st->phase != SoulTr_Ready)) {
+        return;
+    }
+    if ((ustate->controlled_thing_idx != 0) || (ustate->instance_num == PI_DirctCtrl)) {
+        return; // already inside a creature, or entering one
+    }
+    if (seat_user_with_role(plyr_idx, UsrRole_Keeper) < 0) {
+        soul_transfer_hint(user, "No Keeper to approve");
+        return;
+    }
+    // the creatures may have changed since the Archon's click
+    if (!thing_exists(target) || !soul_transfer_can_be_vessel(target, plyr_idx)) {
+        soul_transfer_hint(user, "Vessel lost");
+        return;
+    }
+    if (!thing_exists(sacrifice) || !soul_transfer_can_be_sacrificed(sacrifice, plyr_idx)
+     || !soul_transfer_sacrifice_matches(target, sacrifice)) {
+        soul_transfer_hint(user, "Sacrifice lost");
+        return;
+    }
+    start_request(plyr_idx, st, target, sacrifice);
 }
 
 /** The Archon clicked a creature: first click picks the vessel, second the sacrifice (which sends the request). */
@@ -368,17 +479,11 @@ void soul_transfer_archon_pick(NetUserId user, struct Thing *thing)
         soul_transfer_hint(user, "Vessel lost");
         return;
     }
-    if (get_creature_thing_score(thing) < get_creature_thing_score(target)) {
-        soul_transfer_hint(user, "Too weak: %ld < %ld",
-            get_creature_thing_score(thing), get_creature_thing_score(target));
+    if (!soul_transfer_sacrifice_matches(target, thing)) {
+        soul_transfer_hint(user, "%s", (thing->model != target->model) ? "Must be the same type" : "Too weak a sacrifice");
         return;
     }
-    st->sacrifice_idx = thing->index;
-    st->sacrifice_creation = thing->creation_turn;
-    st->phase = SoulTr_AwaitKeeper;
-    st->phase_deadline = get_gameturn() + game.conf.rules[plyr_idx].magic.soul_transfer_decision_time;
-    SYNCLOG("Soul transfer of player %d requested: thing %d for sacrifice %d", (int)plyr_idx, (int)st->target_idx, (int)st->sacrifice_idx);
-    team_message(plyr_idx, "The Archon requests a soul transfer.");
+    start_request(plyr_idx, st, target, thing);
 }
 
 /** The Keeper answered the pending request. */
@@ -407,15 +512,26 @@ void soul_transfer_keeper_answer(NetUserId user, TbBool approve)
         soul_transfer_smack_back(archon);
         return;
     }
-    // Possess first, so nothing dies if possession fails
+    if (!soul_transfer_affordable(target)) {
+        forfeit_vessel(plyr_idx, st, target);
+        return;
+    }
+    const GoldAmount cost = soul_transfer_cost(target);
+    // Possess first, so nothing is paid and nothing dies if possession fails
     if (magic_use_available_power_on_thing(plyr_idx, archon, PwrK_POSSESS, 0, target->mappos.x.stl.num, target->mappos.y.stl.num,
         target, PwMod_CastForFree) != Lb_SUCCESS) {
         enter_ready(st);
         team_message(plyr_idx, "The soul transfer failed.");
         return;
     }
-    SYNCLOG("Soul transfer of player %d approved: user %d enters thing %d, thing %d is sacrificed",
-        (int)plyr_idx, (int)archon, (int)target->index, (int)sacrifice->index);
+    SYNCLOG("Soul transfer of player %d approved: user %d enters thing %d for %d gold, thing %d is sacrificed",
+        (int)plyr_idx, (int)archon, (int)target->index, (int)cost, (int)sacrifice->index);
+    if (cost > 0) {
+        if (take_money_from_dungeon(plyr_idx, cost, 1) < 0) {
+            ERRORLOG("Player %d has the gold for a soul transfer, but it couldn't be taken", (int)plyr_idx);
+        }
+        create_price_effect(&sacrifice->mappos, plyr_idx, cost);
+    }
     kill_creature(sacrifice, INVALID_THING, -1, CrDed_NoUnconscious | CrDed_NoRebirth);
     st->phase = SoulTr_Possessing;
     st->phase_deadline = 0;
